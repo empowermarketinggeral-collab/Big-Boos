@@ -114,6 +114,11 @@ Deno.serve(async (req) => {
 
   const { data: contact } = await admin.from("contacts").select("id, email_open_points").eq("id", data.c).eq("brand_id", data.b).maybeSingle();
 
+  // Aberturas e cliques por campanha (links com k = id da campanha, migração 117).
+  if (contact && typeof data.k === "string" && (data.a === "o" || data.a === "c")) {
+    await admin.rpc("email_send_mark", { p_campaign: data.k, p_contact: contact.id, p_action: data.a });
+  }
+
   if (data.a === "o") {
     if (contact) {
       await admin.rpc("mark_contact_engaged", { p_contact_id: contact.id });

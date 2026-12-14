@@ -71,7 +71,7 @@ async function brandLinks(admin, brandId) {
 }
 
 // Devolve null se um link não tiver destino válido (o contacto é saltado).
-async function renderTrackedLinks(text, brandId, contact, vars = {}) {
+async function renderTrackedLinks(text, brandId, contact, vars = {}, campaignId = null) {
   let out = text || "";
   if (out.includes("{{anular_subscricao}}")) out = out.split("{{anular_subscricao}}").join(await emailLink(brandId, contact.id, "u"));
   for (const m of [...out.matchAll(/\{\{\s*clique:([^|{}]*)(?:\|([^{}]*))?\}\}/g)]) {
@@ -85,6 +85,7 @@ async function renderTrackedLinks(text, brandId, contact, vars = {}) {
       target = String(value);
     }
     const extra = {};
+    if (campaignId) extra.k = campaignId; // conta o clique nesta campanha (email-click → email_sends.clicked_at)
     if (tag) extra.t = tag;
     if (target) extra.u = target;
     out = out.replace(m[0], await emailLink(brandId, contact.id, "c", extra));
@@ -208,14 +209,14 @@ Deno.serve(async (req) => {
       continue;
     }
     const subject = renderForContact(campaign.subject, contact, false);
-    const tracked = await renderTrackedLinks(campaign.body_html || "", campaign.brand_id, contact, links);
+    const tracked = await renderTrackedLinks(campaign.body_html || "", campaign.brand_id, contact, links, campaignId);
     const html = tracked === null ? { ok: false, value: "" } : renderForContact(tracked, contact);
     if (!subject.ok || !html.ok) {
       skipped++;
       continue;
     }
     const unsubscribe = await emailLink(campaign.brand_id, contact.id, "u");
-    const openPixel = `<img src="${await emailLink(campaign.brand_id, contact.id, "o")}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
+    const openPixel = `<img src="${await emailLink(campaign.brand_id, contact.id, "o", { k: campaignId })}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
     // O Resend aceita poucos pedidos por segundo: espaça os envios e repete se disser "demasiados".
     let res;
     for (let attempt = 0; attempt < 4; attempt++) {
