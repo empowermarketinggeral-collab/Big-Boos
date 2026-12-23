@@ -1461,7 +1461,7 @@ export function PublicBookingPage() {
 
   return shell(
     <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 18, padding: "28px 20px" }}>
-      <BrandHeader brand={page.brand} style={style} subtitle={done ? null : "Marque o seu momento"} />
+      <BrandHeader brand={page.brand} style={style} subtitle={done ? null : page.brand.style?.bookingSubtitle || "Marque o seu momento"} />
       {done ? (
         <div style={{ textAlign: "center", padding: "12px 0", ...T.body }}>
           <CheckCircle2 size={34} color="currentColor" style={{ color: T.accent, marginBottom: 12 }} />

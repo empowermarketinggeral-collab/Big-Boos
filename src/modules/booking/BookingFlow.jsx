@@ -161,7 +161,9 @@ function ReferralBanner({ referral }) {
 export default function BookingFlow({ page, client, returnUrl, onBooked }) {
   const { brand, services = [], staff = [], upsells: allUpsells = [], deposit } = page;
 
-  const [serviceId, setServiceId] = useState("");
+  // Com um só serviço não há nada para escolher: abre logo nos dias.
+  const onlyService = services.length === 1;
+  const [serviceId, setServiceId] = useState(onlyService ? services[0].id : "");
   const [extraIds, setExtraIds] = useState([]); // outros serviços na mesma marcação
   const [addingService, setAddingService] = useState(false);
   const [staffId, setStaffId] = useState("any");
@@ -204,10 +206,16 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
 
   const days = useMemo(() => {
     const out = [];
-    const today = new Date(`${lisbonToday()}T12:00:00Z`);
-    for (let i = 0; i < 45; i++) out.push(new Date(today.getTime() + i * 86400000));
+    // Opcional por marca (booking_style): primeiro dia e dias da semana a mostrar.
+    const { bookingFrom, bookingWeekdays } = brand.style || {};
+    const first = [lisbonToday(), bookingFrom || ""].sort().pop();
+    const start = new Date(`${first}T12:00:00Z`);
+    for (let i = 0; i < 45; i++) {
+      const d = new Date(start.getTime() + i * 86400000);
+      if (!bookingWeekdays?.length || bookingWeekdays.includes(d.getUTCDay())) out.push(d);
+    }
     return out;
-  }, []);
+  }, [brand.style]);
 
   useEffect(() => {
     setSelectedUpsellIds([]); setOptions({}); setPackId(""); setDate(""); setChosenSlot(null); setExtraIds([]); setAddingService(false);
@@ -288,11 +296,11 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 26, ...T.body }}>
       <ReferralBanner referral={referral} />
       <div>
-        <button type="button" onClick={() => setServiceId("")} style={{ ...T.body, display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", padding: 0, cursor: "pointer", color: T.muted, fontSize: 14, marginBottom: 12 }}>
+        {!onlyService && <button type="button" onClick={() => setServiceId("")} style={{ ...T.body, display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", padding: 0, cursor: "pointer", color: T.muted, fontSize: 14, marginBottom: 12 }}>
           <ChevronLeft size={16} /> Outro serviço
-        </button>
+        </button>}
         <div style={{ ...T.title, fontSize: 22, color: T.ink }}>{service.name}</div>
-        {groups.length !== 1 && <div style={{ fontSize: 14.5, color: T.muted, marginTop: 4 }}>{durationLabel(service.duration_minutes)}, {servicePriceLabel(service).replace(/^Desde/, "desde")}</div>}
+        {groups.length !== 1 && <div style={{ fontSize: 14.5, color: T.muted, marginTop: 4 }}>{[durationLabel(service.duration_minutes), servicePriceLabel(service).replace(/^Desde/, "desde")].filter(Boolean).join(", ")}</div>}
         {service.description && <div style={{ fontSize: 14.5, color: T.ink, marginTop: 10, lineHeight: 1.55, whiteSpace: "pre-line" }}>{service.description}</div>}
 
         {extras.map((x) => (
@@ -310,7 +318,7 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
             <ServicePicker services={services.filter((sv) => !chosenServices.some((c2) => c2.id === sv.id) && serviceStaff.some((st) => !sv.staff_ids?.length || sv.staff_ids.includes(st.id)))} onPick={(id) => { setExtraIds((ids) => [...ids, id]); setAddingService(false); }} />
             <button type="button" onClick={() => setAddingService(false)} style={{ ...T.body, background: "none", border: "none", padding: 0, marginTop: 10, cursor: "pointer", color: T.muted, fontSize: 14 }}>Cancelar</button>
           </div>
-        ) : (
+        ) : !onlyService && (
           <button type="button" onClick={() => setAddingService(true)} style={{ ...T.body, display: "inline-flex", alignItems: "center", gap: 6, marginTop: 14, background: "none", border: `1px dashed ${T.line}`, borderRadius: 999, padding: "8px 14px", cursor: "pointer", color: T.ink, fontSize: 14.5 }}>
             <Plus size={15} /> Juntar outro serviço
           </button>
