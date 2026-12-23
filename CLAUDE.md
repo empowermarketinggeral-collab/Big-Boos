@@ -92,7 +92,7 @@ WhatsApp via Meta direta ou Twilio (`whatsapp_accounts.provider`); o utilizador 
 - Dreams Academy (migração 87, gerada por script, sem `$`): produtos e links, tags, pontos, pipeline "Programa Dreams Academy", regras ativas (prefixo "DA Regra") e fluxos F1-F12 em rascunho (prefixo "DA F"), campanhas C1/C2 e newsletter "Referência #1" em rascunho.
 
 ## Workshop "Ninguém percebe o que vendes" (Bia Melo, 2/2/2027)
-- Migração 117 e função `workshop-npov` (JWT desligado; Stripe com endpoint e segredo próprios, `WORKSHOP_STRIPE_WEBHOOK_SECRET`, e cron de 5 em 5 min com a service role). Pagamento num dos dois Payment Links → `workshop_registrations`, contacto, tags, negócio ganho, aviso à Bia e emails por janela de tempo (`EMAILS` na função; `workshop_email_sends` garante que nenhum se repete). Não usa o motor de automações.
+- Migração 117 e função `workshop-npov` (JWT desligado; Stripe com endpoint e segredo próprios, `WORKSHOP_STRIPE_WEBHOOK_SECRET`, e cron de 5 em 5 min com a service role). Pagamento num dos dois Payment Links → `workshop_registrations`, contacto, tags, negócio ganho, aviso à Bia e emails por janela de tempo (`EMAILS` na função; `workshop_email_sends` garante que nenhum se repete). Não usa o motor de automações. Os emails saem pelo email ligado à marca Empower, com o nome "Bia Melo".
 - Segredos: `MEET_URL`, `BOOKING_URL`, `MATERIAL_URL` (enquanto faltarem, os emails que os usam esperam e a equipa é avisada) e `WORKSHOP_NOTIFY_EMAIL`. Depois de 10/2/2027: `select cron.unschedule('workshop-npov')`.
 
 ## Contratos

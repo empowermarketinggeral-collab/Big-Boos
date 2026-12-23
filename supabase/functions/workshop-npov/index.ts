@@ -15,12 +15,15 @@
 //   MATERIAL_URL   material do workshop. Sem ele, o email 5 espera.
 //   WORKSHOP_NOTIFY_EMAIL  para onde vão os avisos à Bia (por omissão, o
 //                  "Responder para" do email da marca).
-// Os emails saem pelo email ligado à marca Bia Melo (módulo Email).
+// Os emails saem pelo email ligado à marca Empower (módulo Email).
 // São transacionais: não dependem do consentimento de marketing.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const BRAND_ID = "dfd749c2-73ab-4e0d-a68e-8b63388fa72f"; // Bia Melo
+// A marca Bia Melo não tem email próprio: os emails saem pelo da Empower, em nome da Bia.
+const EMAIL_BRAND_ID = "a3079b0a-9f31-445e-8226-5a90a561a856"; // Empower
+const FROM_NAME = "Bia Melo";
 // O metadata dos Payment Links não passa para a sessão: é o link que diz o bilhete.
 const TICKETS = {
   plink_1UprWi2KIRM9GY4l23kq7QWI: "97",
@@ -282,13 +285,13 @@ const EMAILS = [
 ];
 
 async function loadSender(admin) {
-  const domain = must(await admin.from("email_domains").select("from_name, from_email, api_key_ref, reply_to").eq("brand_id", BRAND_ID).maybeSingle(), "Email da marca");
+  const domain = must(await admin.from("email_domains").select("from_email, api_key_ref, reply_to").eq("brand_id", EMAIL_BRAND_ID).maybeSingle(), "Email da marca");
   if (!domain?.from_email || !domain.api_key_ref) return null;
   const apiKey = must(await admin.rpc("vault_read_secret", { p_id: domain.api_key_ref }), "Chave de email");
   if (!apiKey) return null;
   return {
     apiKey, replyTo: domain.reply_to || undefined,
-    from: domain.from_name ? `${domain.from_name} <${domain.from_email}>` : domain.from_email,
+    from: `${FROM_NAME} <${domain.from_email}>`,
     notify: (Deno.env.get("WORKSHOP_NOTIFY_EMAIL") || "").trim() || domain.reply_to || domain.from_email,
   };
 }
@@ -368,7 +371,7 @@ async function alertOnce(admin, sender, key, message) {
 async function checkSetup(admin, sender, regs) {
   const now = Date.now();
   if (regs.length && !sender) {
-    await alertOnce(admin, null, "sem-email", "Já há inscrições no workshop, mas a marca Bia Melo não tem email ligado. Liga-o no módulo Email: os emails em espera saem sozinhos.");
+    await alertOnce(admin, null, "sem-email", "Já há inscrições no workshop, mas a marca Empower não tem email ligado. Liga-o no módulo Email: os emails em espera saem sozinhos.");
   }
   if (now >= T.meetAlert && now < T.end && !secretUrl("MEET_URL")) {
     await alertOnce(admin, sender, `sem-meet-${nowIso().slice(0, 10)}`, "Falta o link do Google Meet do workshop (MEET_URL). Sem ele, os emails com o link não saem.");
