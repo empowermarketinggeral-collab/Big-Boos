@@ -25,7 +25,10 @@ const BRAND_ID = "dfd749c2-73ab-4e0d-a68e-8b63388fa72f"; // Bia Melo
 const EMAIL_BRAND_ID = "a3079b0a-9f31-445e-8226-5a90a561a856"; // Empower
 const FROM_NAME = "Bia Melo";
 // O metadata dos Payment Links não passa para a sessão: é o link que diz o bilhete.
+// Os links de 16/2 substituem os de 2/2 (desativados); os antigos ficam por segurança.
 const TICKETS = {
+  plink_1Us1412KIRM9GY4lgNfyAtgz: "97",
+  plink_1Us1452KIRM9GY4lnlVNaPwv: "147",
   plink_1UprWi2KIRM9GY4l23kq7QWI: "97",
   plink_1UprWo2KIRM9GY4lk0nUVWpo: "147",
 };
