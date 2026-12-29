@@ -1,4 +1,4 @@
-// EMPOWER OS: workshop "Ninguém percebe o que vendes" (Bia Melo, 2/2/2027).
+// EMPOWER OS: workshop "Ninguém percebe o que vendes" (Bia Melo, 16/2/2027).
 // Pagamento no Stripe → CRM da marca Bia Melo → emails.
 //
 // Precisa de "Verify JWT" DESLIGADO. É chamada de duas formas:
@@ -38,12 +38,12 @@ const SOURCE = "Stripe · página do workshop";
 // Em janeiro e fevereiro a hora de Lisboa é igual à UTC.
 const at = (iso) => Date.parse(`${iso}:00Z`);
 const T = {
-  prepare: at("2027-01-26T10:00"), prepareEnd: at("2027-01-27T10:00"),
-  meetAlert: at("2027-01-30T10:00"),
-  link: at("2027-02-01T18:00"),
-  materialAlert: at("2027-02-02T10:00"),
-  soon: at("2027-02-02T17:00"), start: at("2027-02-02T18:00"), end: at("2027-02-02T21:00"),
-  after: at("2027-02-03T10:00"), close: at("2027-02-10T10:00"),
+  prepare: at("2027-02-09T10:00"), prepareEnd: at("2027-02-10T10:00"),
+  meetAlert: at("2027-02-13T10:00"),
+  link: at("2027-02-15T18:00"),
+  materialAlert: at("2027-02-16T10:00"),
+  soon: at("2027-02-16T17:00"), start: at("2027-02-16T18:00"), end: at("2027-02-16T21:00"),
+  after: at("2027-02-17T10:00"), close: at("2027-02-24T10:00"),
 };
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -208,7 +208,7 @@ const toText = (html) => html
 function calendarFile(meetUrl) {
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Bia Melo//Workshop//PT", "METHOD:PUBLISH", "BEGIN:VEVENT",
-    "UID:workshop-npov-2027-02@biamelo", "DTSTAMP:20261223T000000Z", "DTSTART:20270202T180000Z", "DTEND:20270202T210000Z",
+    "UID:workshop-npov-2027-02@biamelo", "DTSTAMP:20261229T000000Z", "DTSTART:20270216T180000Z", "DTEND:20270216T210000Z",
     "SUMMARY:Workshop Ninguém percebe o que vendes", `LOCATION:${meetUrl}`, `DESCRIPTION:Link da sessão: ${meetUrl}`,
     "END:VEVENT", "END:VCALENDAR", "",
   ];
@@ -227,8 +227,8 @@ const EMAILS = [
     build: ({ hi }) => ({
       subject: "O teu lugar está garantido",
       html: p(hi) + p("Obrigada pela confiança. O teu lugar no workshop <strong>Ninguém percebe o que vendes</strong> está garantido.")
-        + p("<strong>Quando:</strong> terça, 2 de fevereiro de 2027<br><strong>Hora:</strong> das 18h00 às 21h00 (hora de Lisboa)<br><strong>Onde:</strong> online, no Google Meet")
-        + p(Date.now() < T.link ? "O link da sessão chega por email no dia 1 de fevereiro, às 18h00. Não precisas de preparar nada." : "O link da sessão segue noutro email. Não precisas de preparar nada.")
+        + p("<strong>Quando:</strong> terça, 16 de fevereiro de 2027<br><strong>Hora:</strong> das 18h00 às 21h00 (hora de Lisboa)<br><strong>Onde:</strong> online, no Google Meet")
+        + p(Date.now() < T.link ? "O link da sessão chega por email no dia 15 de fevereiro, às 18h00. Não precisas de preparar nada." : "O link da sessão segue noutro email. Não precisas de preparar nada.")
         + p("O Stripe envia-te a fatura à parte.") + p("Se tiveres dúvidas, responde a este email."),
     }),
   },
@@ -237,21 +237,21 @@ const EMAILS = [
     build: ({ hi, url }) => ({
       subject: "A tua hora comigo",
       html: p(hi) + p("O teu bilhete inclui 1 hora só comigo, online. É depois do workshop, para revermos as tuas três decisões e o primeiro passo a seguir.")
-        + p("Escolhe já o dia que te dá mais jeito, a partir de 3 de fevereiro.") + button(url, "Escolher o dia"),
+        + p("Escolhe já o dia que te dá mais jeito, a partir de 17 de fevereiro.") + button(url, "Escolher o dia"),
     }),
   },
   {
     key: "2", from: T.prepare, until: T.prepareEnd,
     build: ({ hi }) => ({
       subject: "Daqui a uma semana: o que trazer",
-      html: p(hi) + p("Falta uma semana para o workshop. É na terça, 2 de fevereiro, às 18h00.") + p("Não é preciso preparar nada. Só te peço duas coisas:")
-        + p("1. Pensa numa marca. Pode ser a tua ou a de um cliente.<br>2. Traz papel e caneta, ou um documento aberto.") + p("O link chega no dia 1, às 18h00."),
+      html: p(hi) + p("Falta uma semana para o workshop. É na terça, 16 de fevereiro, às 18h00.") + p("Não é preciso preparar nada. Só te peço duas coisas:")
+        + p("1. Pensa numa marca. Pode ser a tua ou a de um cliente.<br>2. Traz papel e caneta, ou um documento aberto.") + p("O link chega no dia 15, às 18h00."),
     }),
   },
   {
     key: "3", from: T.link, until: T.soon, needs: "MEET_URL",
     build: ({ hi, url }) => {
-      const day = Date.now() < at("2027-02-02T00:00") ? "Amanhã" : "Hoje";
+      const day = Date.now() < at("2027-02-16T00:00") ? "Amanhã" : "Hoje";
       return {
         subject: `${day} às 18h00: o teu link`,
         html: p(hi) + p(`${day} é o dia. Começamos às 18h00 e acabamos às 21h00 (hora de Lisboa).`) + button(url, "Entrar na sessão")
