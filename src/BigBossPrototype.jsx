@@ -36,6 +36,7 @@ import PushToggle from "./shared/PushToggle.jsx";
 import BrandLogo from "./design/BrandLogo.jsx";
 import ApprovalSeal from "./design/ApprovalSeal.jsx";
 import { setParams, useUrlState } from "./shared/urlState.js";
+import { TeamModule, SetPasswordScreen } from "./modules/team/TeamModule.jsx";
 import { c, sans, serif, StatusDot, Eyebrow, ChartCard, CAN_MANAGE_ROLES, Modal, btnPrimary, btnGhost, display } from "./shared/theme.jsx";
 
 /* ---------------------------------------------------------
@@ -2222,69 +2223,8 @@ function useDeleteProduct() {
   });
 }
 
-/* ---------------------------------------------------------
-   EQUIPA — ligação ao Supabase (tabela profiles)
-   Não é possível criar contas de login a partir do browser (isso
-   exige a chave de administração do Supabase, que nunca deve andar
-   no frontend) — por isso "convidar" mostra os passos manuais em
-   vez de fingir criar a conta.
---------------------------------------------------------- */
-function computeMemberScope(row) {
-  if (row.role === "admin_geral") return { type: "full" };
-  if (row.agencies?.name) return { type: "agency", name: row.agencies.name };
-  if (row.brand_ids && row.brand_ids.length) return { type: "brands", count: row.brand_ids.length };
-  return { type: "none" };
-}
-
-function mapMemberRow(row) {
-  const roleInfo = ROLES.find((r) => r.key === row.role);
-  return {
-    id: row.id,
-    name: row.name || row.email || "",
-    email: row.email,
-    role: roleInfo ? roleInfo.label : row.role,
-    roleKey: row.role,
-    scope: computeMemberScope(row),
-    initial: (row.name || row.email || "?").charAt(0).toUpperCase(),
-  };
-}
-
-function useTeamMembers(enabled) {
-  return useQuery({
-    queryKey: ["team_members"],
-    enabled,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, name, email, role, agency_id, brand_ids, agencies(name)")
-        .order("name");
-      if (error) throw error;
-      return data.map(mapMemberRow);
-    },
-  });
-}
-
-function useRenameMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, name }) => {
-      const { error } = await supabase.from("profiles").update({ name }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["team_members"] }),
-  });
-}
-
-function useRemoveMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id) => {
-      const { error } = await supabase.from("profiles").delete().eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["team_members"] }),
-  });
-}
+/* EQUIPA: a página Equipa e acessos está em src/modules/team/TeamModule.jsx
+   (convites pela função team-invite, migração 120). */
 
 // Agrupados por categoria em vez de uma grelha única — ficava demasiado
 // grande com tantos módulos juntos. A visibilidade por cliente
@@ -8837,97 +8777,8 @@ function CalculadoraModule({ session }) {
 /* ---------------------------------------------------------
    EQUIPA
 --------------------------------------------------------- */
-function TeamMemberRow({ member, canManage, onRename, onRemove }) {
-  const { t } = useT();
-  const [name, setName] = useState(member.name);
-  const scope = member.scope;
-  const scopeText = scope.type === "full" ? t("team.fullAccess")
-    : scope.type === "agency" ? scope.name
-    : scope.type === "brands" ? `${scope.count} ${t(scope.count > 1 ? "team.brandsPlural" : "team.brandSingular")}`
-    : t("team.noScope");
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 14, background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "14px 18px" }}>
-      <div style={{ width: 38, height: 38, borderRadius: 999, background: c.bossSoft, color: c.bossText, display: "flex", alignItems: "center", justifyContent: "center", ...serif, fontSize: 15, flexShrink: 0 }}>
-        {member.initial}
-      </div>
-      <div style={{ flex: 1 }}>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== member.name && onRename(name.trim())}
-          readOnly={!canManage}
-          placeholder={t("team.noName")}
-          style={{ ...serif, fontSize: 14.5, color: c.ink, border: "none", outline: "none", background: "none", width: "100%" }}
-        />
-        <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginTop: 2 }}>{scopeText}, {member.email}</div>
-      </div>
-      <span style={{ ...sans, fontSize: 12.5, fontWeight: 600, color: c.bossText, background: c.bossSoft, borderRadius: 999, padding: "4px 10px" }}>
-        {t(`role.${member.roleKey}`, member.role)}
-      </span>
-      {canManage && (
-        <button onClick={onRemove} style={{ background: "none", border: "none", cursor: "pointer", color: c.mist, flexShrink: 0 }}>
-          <Trash2 size={15} />
-        </button>
-      )}
-    </div>
-  );
-}
-
 function EquipaModule({ session }) {
-  const { t } = useT();
-  const [showInvite, setShowInvite] = useState(false);
-  const membersQuery = useTeamMembers(true);
-  const renameMember = useRenameMember();
-  const removeMember = useRemoveMember();
-  const members = membersQuery.data || [];
-  const canManage = session.role === "admin_geral" || session.role === "agencia_admin";
-
-  return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <Eyebrow>{t("team.eyebrow")}</Eyebrow>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-        <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: 0 }}>{t("team.title")}</h1>
-        {canManage && (
-          <button
-            onClick={() => setShowInvite((v) => !v)}
-            style={{
-              ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: "#fff",
-              background: c.boss, border: "none", borderRadius: 6, padding: "9px 16px", cursor: "pointer",
-            }}
-          >
-            <Plus size={14} /> {t("team.invite")}
-          </button>
-        )}
-      </div>
-
-      {showInvite && (
-        <div style={{ background: c.bossSoft, borderRadius: 3, padding: "16px 18px", marginBottom: 20, ...sans, fontSize: 14, color: c.ink, lineHeight: 1.7 }}>
-          {t("team.inviteHelp1")}
-          <br />1. {t("team.inviteHelp2")}
-          <br />2. {t("team.inviteHelp3")}
-        </div>
-      )}
-
-      {membersQuery.isLoading && <div style={{ ...sans, fontSize: 14.5, color: c.mist }}>{t("common.loading")}</div>}
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {members.map((m) => (
-          <TeamMemberRow
-            key={m.id}
-            member={m}
-            canManage={canManage}
-            onRename={(name) => renameMember.mutate({ id: m.id, name })}
-            onRemove={() => removeMember.mutate(m.id)}
-          />
-        ))}
-        {!membersQuery.isLoading && members.length === 0 && (
-          <div style={{ ...sans, fontSize: 14.5, color: c.mistLight, textAlign: "center", padding: "40px 0" }}>
-            {t("team.empty")}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  return <TeamModule session={session} />;
 }
 
 /* ---------------------------------------------------------
@@ -10040,9 +9891,21 @@ function readNavFromUrl() {
   return { nav: p.get("v") || (brandId ? "marcas" : "painel"), brandId, sub: brandId ? p.get("m") || null : null };
 }
 
+// O link do convite (ou de "Esqueci-me da palavra-passe") chega com
+// #...type=invite / type=recovery. Lê-se já, antes de o Supabase limpar o endereço.
+const AUTH_LINK_NEEDS_PASSWORD = (() => {
+  try {
+    const type = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type");
+    return type === "invite" || type === "recovery";
+  } catch {
+    return false;
+  }
+})();
+
 function BigBossPrototypeInner() {
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [needsPassword, setNeedsPassword] = useState(AUTH_LINK_NEEDS_PASSWORD);
   const [place, setPlace] = useState(readNavFromUrl);
   const { brandId, sub } = place;
   let nav = place.nav;
@@ -10089,8 +9952,9 @@ function BigBossPrototypeInner() {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      async (_event, authSession) => {
+      async (event, authSession) => {
         if (!active) return;
+        if (event === "PASSWORD_RECOVERY") setNeedsPassword(true);
         if (!authSession?.user) {
           sessionUserIdRef.current = null;
           setSession(null);
@@ -10130,6 +9994,10 @@ function BigBossPrototypeInner() {
 
   if (!session) {
     return <LoginPage />;
+  }
+
+  if (needsPassword) {
+    return <SetPasswordScreen fonts={FONTS} onDone={() => setNeedsPassword(false)} />;
   }
 
   if (session.profileMissing) {

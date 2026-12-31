@@ -213,6 +213,14 @@ export const supabase = {
     if (name === "client_referral_data") return Promise.resolve({ data: REFERRAL, error: null });
     if (name === "referral_public_info") return Promise.resolve({ data: args.p_code === "ab12cd34" ? { referrerFirstName: "Ana", bookingBanner: REFERRAL_CONTENT.bookingBanner } : null, error: null });
     if (name === "referral_team_overview") return Promise.resolve({ data: [{ id: "c1", name: "Marta Ferreira", phone: null, qualified: 2, pending: 1, friends: [{ name: "Rita Almeida", qualified_at: iso(-20) }, { name: "Joana", qualified_at: iso(-3) }, { name: "Sofia", qualified_at: null }], used: [{ level: 1, used_at: iso(-5) }] }], error: null });
+    if (name === "team_list") return Promise.resolve({ data: [
+      { id: USER_ID, name: "Ana Silva", email: "ana@empower.pt", role: "admin_geral", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [], team_brand_ids: null, last_sign_in_at: iso(-1), invited_at: null, created_at: iso(-200) },
+      { id: "u2", name: "Inês Rocha", email: "ines@empower.pt", role: "membro", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [], team_brand_ids: null, last_sign_in_at: iso(-2), invited_at: null, created_at: iso(-90) },
+      { id: "u3", name: "Tiago Lopes", email: "tiago@empower.pt", role: "membro", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [], team_brand_ids: [B1, B3], last_sign_in_at: iso(-5), invited_at: null, created_at: iso(-60) },
+      { id: "u4", name: "Marta Ferreira", email: "marta@clinicaaurora.pt", role: "aprovador_marca", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [B1], team_brand_ids: null, last_sign_in_at: iso(-3), invited_at: null, created_at: iso(-30) },
+      { id: "u5", name: "Rui Matos", email: "rui@barbearianobre.pt", role: "aprovador_marca", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [B3], team_brand_ids: null, last_sign_in_at: null, invited_at: iso(-1), created_at: iso(-1) },
+    ], error: null });
+    if (name === "team_usage") return Promise.resolve({ data: { used: 3, limit: null, plan: null, clients: 2 }, error: null });
     return Promise.resolve({ data: /^(can_|is_)/.test(name) ? true : null, error: null });
   },
   channel: () => channelStub,
