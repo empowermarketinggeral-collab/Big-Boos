@@ -1,13 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../../lib/supabaseClient.js";
-import { c, sans, serif, Modal, inputStyle, btnPrimary, btnGhost } from "../../shared/theme.jsx";
-import { ChevronLeft, ChevronRight, Plus, Phone, History, AlertTriangle, X } from "lucide-react";
-import { ContactPicker } from "./ClientAppAdmin.jsx";
-import { normalizePhone } from "../../shared/csv.js";
+import { c, sans, serif, Modal, btnPrimary, btnGhost } from "../../shared/theme.jsx";
+import { ChevronLeft, ChevronRight, Plus, Phone, X } from "lucide-react";
 import { money, apptServicesLabel } from "./publicBooking.js";
-import { MoneyInput, parseMoney, moneyInputValue } from "./ServiceOptions.jsx";
-import { useUrlState } from "../../shared/urlState.js";
+import { useUrlState, getParam, setParams } from "../../shared/urlState.js";
+import AppointmentEditor from "./AppointmentEditor.jsx";
 
 /* ---------------------------------------------------------
    AGENDA — calendário das marcações da marca.
@@ -15,10 +13,14 @@ import { useUrlState } from "../../shared/urlState.js";
    No dia com "Todas", cada profissional tem a sua coluna. As horas fora
    do horário semanal (e as férias/folgas) aparecem a cinzento.
    Clicar num espaço vazio cria uma marcação à mão (telefone, balcão);
-   clicar numa marcação abre-a: reagendar, concluída, faltou, cancelar,
-   ficha da cliente. As marcações feitas aqui não pedem sinal e não
-   verificam o horário (a equipa pode marcar fora de horas, com aviso).
-   Quem tem o mesmo email que uma profissional abre a agenda só dela.
+   clicar numa marcação abre-a (concluída, faltou, editar, ficha).
+   Arrastar uma marcação muda a hora e, no dia com "Todas", a
+   profissional; no telemóvel mantém-se o dedo em cima antes de
+   arrastar. Depois aparece "Avisar a cliente" e "Desfazer".
+   Uma visita com vários serviços (visit_id) mostra "1 de 3" em cada
+   parte. As marcações feitas aqui não pedem sinal e podem ficar fora
+   de horas (com aviso). Quem tem o mesmo email que uma profissional
+   abre a agenda só dela.
 --------------------------------------------------------- */
 
 const HOUR_PX = 56;
@@ -108,6 +110,46 @@ function useAgendaExternalBusy(brandId, from, to) {
   });
 }
 
+// Números do topo: hoje, sinais por pagar, faltas do mês e a próxima.
+function useAgendaStats(brandId) {
+  return useQuery({
+    queryKey: ["agenda_stats", brandId],
+    queryFn: async () => {
+      const now = new Date();
+      const dayStart = startOfDay(now);
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const [today, pending, noShow, next] = await Promise.all([
+        supabase.from("booking_appointments").select("*").eq("brand_id", brandId).gte("starts_at", dayStart.toISOString()).lt("starts_at", addDays(dayStart, 1).toISOString()).neq("status", "cancelled"),
+        supabase.from("booking_appointments").select("id", { count: "exact", head: true }).eq("brand_id", brandId).eq("status", "pending_payment").gte("starts_at", now.toISOString()),
+        supabase.from("booking_appointments").select("id", { count: "exact", head: true }).eq("brand_id", brandId).eq("status", "no_show").gte("starts_at", monthStart.toISOString()),
+        supabase.from("booking_appointments").select("id, customer_name, starts_at").eq("brand_id", brandId).in("status", ["confirmed", "pending_payment"]).gte("starts_at", now.toISOString()).order("starts_at").limit(1),
+      ]);
+      return {
+        today: (today.data || []).filter((a) => a.visit_lead !== false).length,
+        pending: pending.count || 0,
+        noShow: noShow.count || 0,
+        next: (next.data || [])[0] || null,
+      };
+    },
+  });
+}
+
+// Todas as partes da visita de uma marcação (ou só ela).
+function useVisitRows(brandId, appt) {
+  return useQuery({
+    queryKey: ["agenda_visit", appt?.id, appt?.visit_id],
+    enabled: !!appt,
+    queryFn: async () => {
+      if (!appt.visit_id) return [appt];
+      const { data, error } = await supabase.from("booking_appointments").select("*, booking_services(name, category), booking_staff(name)")
+        .eq("brand_id", brandId).eq("visit_id", appt.visit_id).neq("status", "cancelled").order("starts_at");
+      if (error) throw error;
+      const rows = (data || []).filter((r) => r.visit_id === appt.visit_id);
+      return rows.length ? rows : [appt];
+    },
+  });
+}
+
 function useAgendaStatics(brandId) {
   return useQuery({
     queryKey: ["agenda_statics", brandId],
@@ -130,6 +172,9 @@ function useInvalidateAgenda(brandId) {
   const qc = useQueryClient();
   return () => {
     qc.invalidateQueries({ queryKey: ["agenda", brandId] });
+    qc.invalidateQueries({ queryKey: ["agenda_stats", brandId] });
+    qc.invalidateQueries({ queryKey: ["agenda_visit"] });
+    qc.invalidateQueries({ queryKey: ["booking_list", brandId] });
     qc.invalidateQueries({ queryKey: ["booking_appointments", brandId] });
     qc.invalidateQueries({ queryKey: ["client_packs", brandId] });
   };
@@ -163,33 +208,36 @@ function layoutLanes(items) {
   return out;
 }
 
-function EventBlock({ appt, color, top, height, left, width, onClick, compact }) {
+function EventBlock({ appt, color, top, height, left, width, onClick, onPress, compact, partLabel, dragging }) {
   const muted = appt.status === "no_show" || appt.status === "completed";
   return (
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); onClick(appt); }}
-      title={`${hhmm(new Date(appt.starts_at))} ${appt.customer_name}, ${apptServicesLabel(appt)}`}
+      onPointerDown={(e) => { if (e.button === 0 || e.pointerType !== "mouse") onPress?.(appt, e); }}
+      onContextMenu={(e) => e.preventDefault()}
+      title={`${hhmm(new Date(appt.starts_at))} ${appt.customer_name}, ${apptServicesLabel(appt)}${partLabel ? ` (${partLabel})` : ""}`}
       style={{
         ...sans, position: "absolute", top, height: Math.max(height, 20), left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)`,
         background: `color-mix(in srgb, ${color} ${muted ? 10 : 18}%, ${c.folha})`,
         borderStyle: appt.status === "pending_payment" ? "dashed" : "solid", borderWidth: appt.status === "pending_payment" ? "1px 1px 1px 3px" : "0 0 0 3px", borderColor: color,
-        borderRadius: 4, padding: "2px 6px", textAlign: "left", cursor: "pointer", overflow: "hidden", color: c.ink, zIndex: 2,
-        textDecoration: appt.status === "no_show" ? "line-through" : "none", opacity: muted ? 0.75 : 1,
+        borderRadius: 3, padding: "2px 6px", textAlign: "left", cursor: onPress ? "grab" : "pointer", overflow: "hidden", color: c.ink, zIndex: 2,
+        textDecoration: appt.status === "no_show" ? "line-through" : "none", opacity: dragging ? 0.35 : muted ? 0.75 : 1,
+        userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none",
       }}
     >
       <div style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-        {hhmm(new Date(appt.starts_at))} {appt.customer_name}
+        {compact ? appt.customer_name : `${hhmm(new Date(appt.starts_at))} ${appt.customer_name}`}
       </div>
       {!compact && height > 34 && (
-        <div style={{ fontSize: 12.5, color: c.mist, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{apptServicesLabel(appt)}</div>
+        <div style={{ fontSize: 12.5, color: c.mist, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{apptServicesLabel(appt)}{partLabel ? `, ${partLabel}` : ""}</div>
       )}
     </button>
   );
 }
 
 // Uma coluna da grelha horária (um dia, ou um dia de uma profissional).
-function DayColumn({ date, appts, gridStart, gridEnd, colorFor, blocked, busy = [], onSlot, onOpen, compact }) {
+function DayColumn({ colKey, date, appts, gridStart, gridEnd, colorFor, blocked, busy = [], onSlot, onOpen, onPress, compact, partOf, drag }) {
   const height = ((gridEnd - gridStart) / 60) * HOUR_PX;
   const items = layoutLanes(
     appts.map((a) => {
@@ -206,9 +254,10 @@ function DayColumn({ date, appts, gridStart, gridEnd, colorFor, blocked, busy = 
     const minutes = gridStart + Math.floor(((e.clientY - rect.top) / HOUR_PX) * 60 / 15) * 15;
     onSlot(date, Math.min(Math.max(minutes, gridStart), gridEnd - 15));
   };
+  const ghost = drag && drag.colKey === colKey && drag.minutes != null ? drag : null;
 
   return (
-    <div onClick={click} style={{ position: "relative", height, borderLeft: `1px solid ${c.line}`, cursor: "copy" }}>
+    <div data-agenda-col={colKey} onClick={click} style={{ position: "relative", height, borderLeft: `1px solid ${c.line}`, cursor: "copy" }}>
       {blocked.map((b, i) => (
         <div key={i} style={{ position: "absolute", left: 0, right: 0, top: ((b.from - gridStart) / 60) * HOUR_PX, height: ((b.to - b.from) / 60) * HOUR_PX, background: `color-mix(in srgb, ${c.ink} 6%, transparent)`, pointerEvents: "none" }} />
       ))}
@@ -233,24 +282,32 @@ function DayColumn({ date, appts, gridStart, gridEnd, colorFor, blocked, busy = 
           left={(it.lane / it.lanes) * 100}
           width={100 / it.lanes}
           onClick={onOpen}
+          onPress={onPress}
           compact={compact}
+          partLabel={partOf(it.appt)}
+          dragging={drag?.appt.id === it.appt.id}
         />
       ))}
+      {ghost && (
+        <div style={{ ...sans, position: "absolute", left: 2, right: 2, top: ((ghost.minutes - gridStart) / 60) * HOUR_PX, height: (ghost.duration / 60) * HOUR_PX - 2, border: `2px dashed ${c.bossText}`, background: `color-mix(in srgb, ${c.boss} 12%, ${c.folha})`, borderRadius: 3, zIndex: 5, pointerEvents: "none", fontSize: 12.5, fontWeight: 700, color: c.bossText, padding: "2px 6px", overflow: "hidden", whiteSpace: "nowrap" }}>
+          {String(Math.floor(ghost.minutes / 60)).padStart(2, "0")}:{String(ghost.minutes % 60).padStart(2, "0")} {ghost.appt.customer_name}
+        </div>
+      )}
     </div>
   );
 }
 
-function TimeGrid({ columns, gridStart, gridEnd, colorFor, onSlot, onOpen, minColWidth }) {
-  const scrollRef = useRef(null);
+function TimeGrid({ columns, gridStart, gridEnd, colorFor, onSlot, onOpen, onPress, minColWidth, gutter = 48, partOf, drag }) {
   const hours = Array.from({ length: (gridEnd - gridStart) / 60 }, (_, i) => gridStart / 60 + i);
   return (
-    <div ref={scrollRef} style={{ overflowX: "auto", border: `1px solid ${c.line}`, borderRadius: 3, background: c.folha }}>
-      <div style={{ display: "grid", gridTemplateColumns: `48px repeat(${columns.length}, minmax(${minColWidth}px, 1fr))`, minWidth: 48 + columns.length * minColWidth }}>
+    <div style={{ overflowX: "auto", border: `1px solid ${c.line}`, borderRadius: 3, background: c.folha }}>
+      <div style={{ display: "grid", gridTemplateColumns: `${gutter}px repeat(${columns.length}, minmax(${minColWidth}px, 1fr))`, minWidth: gutter + columns.length * minColWidth }}>
         <div style={{ position: "sticky", top: 0, background: c.folha, zIndex: 4, borderBottom: `1px solid ${c.line}` }} />
         {columns.map((col) => (
-          <div key={col.key} style={{ ...sans, fontSize: 13.5, fontWeight: 700, color: col.highlight ? c.bossText : c.ink, padding: "8px 6px", textAlign: "center", borderBottom: `1px solid ${c.line}`, borderLeft: `1px solid ${c.line}`, background: c.folha, position: "sticky", top: 0, zIndex: 4 }}>
+          <div key={col.key} style={{ ...sans, fontSize: 13, fontWeight: 700, color: col.highlight ? c.bossText : c.ink, padding: "8px 4px", textAlign: "center", borderBottom: `1px solid ${c.line}`, borderLeft: `1px solid ${c.line}`, background: c.folha, position: "sticky", top: 0, zIndex: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {col.color && <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 999, background: col.color, marginRight: 6 }} />}
             {col.title}
+            {col.subtitle && <div style={{ fontSize: 12.5, fontWeight: 400, color: c.mist, overflow: "hidden", textOverflow: "ellipsis" }}>{col.subtitle}</div>}
           </div>
         ))}
         <div style={{ position: "relative" }}>
@@ -259,7 +316,7 @@ function TimeGrid({ columns, gridStart, gridEnd, colorFor, onSlot, onOpen, minCo
           ))}
         </div>
         {columns.map((col) => (
-          <DayColumn key={col.key} date={col.date} appts={col.appts} gridStart={gridStart} gridEnd={gridEnd} colorFor={colorFor} blocked={col.blocked} busy={col.busy} onSlot={(d, m) => onSlot(d, m, col.staffId)} onOpen={onOpen} compact={col.compact} />
+          <DayColumn key={col.key} colKey={col.key} date={col.date} appts={col.appts} gridStart={gridStart} gridEnd={gridEnd} colorFor={colorFor} blocked={col.blocked} busy={col.busy} onSlot={(d, m) => onSlot(d, m, col.staffId)} onOpen={onOpen} onPress={onPress} compact={col.compact} partOf={partOf} drag={drag} />
         ))}
       </div>
     </div>
@@ -302,301 +359,99 @@ function MonthGrid({ cursor, appts, colorFor, onDay, onOpen }) {
 }
 
 /* ---------------------------------------------------------
-   MARCAÇÃO — ver, reagendar, estado
+   MARCAÇÃO — ver a visita, concluída, faltou, editar, ficha
 --------------------------------------------------------- */
-function AppointmentModal({ brandId, appt, staff, onClose, onOpenContact }) {
+function VisitPanel({ brandId, appt, onClose, onEdit, onOpenContact }) {
   const invalidate = useInvalidateAgenda(brandId);
-  const start = new Date(appt.starts_at);
-  const duration = (new Date(appt.ends_at) - start) / 60000;
-  const [editing, setEditing] = useState(false);
-  const [date, setDate] = useState(toDateInput(start));
-  const [time, setTime] = useState(hhmm(start));
-  const [staffId, setStaffId] = useState(appt.staff_id || "");
+  const visitQuery = useVisitRows(brandId, appt);
+  const rows = visitQuery.data || [appt];
+  const lead = rows.find((r) => r.visit_lead !== false) || rows[0];
+  const start = new Date(rows[0].starts_at);
+  const end = new Date(Math.max(...rows.map((r) => new Date(r.ends_at).getTime())));
+  const past = end < new Date();
+  const total = rows.reduce((sum, r) => sum + (Number(r.total_price) || 0), 0);
   const [error, setError] = useState("");
 
-  const update = useMutation({
-    mutationFn: async (patch) => {
-      const { error: err } = await supabase.from("booking_appointments").update(patch).eq("id", appt.id);
-      if (err) throw err;
+  const setStatus = useMutation({
+    mutationFn: async (status) => {
+      for (const r of rows) {
+        const { error: err } = await supabase.from("booking_appointments").update({ status }).eq("id", r.id).eq("brand_id", brandId);
+        if (err) throw err;
+      }
     },
     onSuccess: () => { invalidate(); onClose(); },
     onError: (err) => setError(err.message),
   });
 
-  const reschedule = () => {
-    const s = new Date(`${date}T${time}:00`);
-    if (Number.isNaN(s.getTime())) return setError("Data ou hora inválida.");
-    update.mutate({
-      starts_at: s.toISOString(), ends_at: new Date(s.getTime() + duration * 60000).toISOString(), staff_id: staffId || null,
-      // Nova hora = os lembretes voltam a sair.
-      reminder_24h_sent: false, reminder_1h_sent: false, post_visit_sent: false,
-    });
-  };
-
   const row = { ...sans, fontSize: 14, color: c.ink, display: "flex", gap: 8, padding: "7px 0", borderTop: `1px solid ${c.line}` };
-  const lbl = { color: c.mist, width: 110, flexShrink: 0 };
-  const past = new Date(appt.ends_at) < new Date();
+  const lbl = { color: c.mist, width: 104, flexShrink: 0 };
 
   return (
-    <Modal title={appt.customer_name} onClose={onClose} width={460}>
+    <Modal title={lead.customer_name} onClose={onClose} width={480}>
+      <div style={{ ...sans, fontSize: 14, color: c.mist, marginBottom: 10 }}>
+        {cap(start.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" }))}, {hhmm(start)} às {hhmm(end)}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+        {rows.map((r) => (
+          <div key={r.id} style={{ ...sans, fontSize: 14, color: c.ink, display: "flex", gap: 10, alignItems: "baseline", background: c.paper, borderRadius: 3, padding: "8px 10px" }}>
+            <span style={{ color: c.mist, flexShrink: 0 }}>{hhmm(new Date(r.starts_at))}</span>
+            <span style={{ flex: 1 }}>{apptServicesLabel(r) || "Serviço"}{r.selected_options?.length ? ` (${r.selected_options.map((o) => o.name).join(", ")})` : ""}{r.selected_upsells?.length ? ` e ${r.selected_upsells.map((u) => u.name).join(", ")}` : ""}</span>
+            <span style={{ color: c.mist }}>{r.booking_staff?.name || "Sem profissional"}</span>
+          </div>
+        ))}
+      </div>
       <div style={{ marginBottom: 14 }}>
-        <div style={row}><span style={lbl}>Serviço</span><span>{apptServicesLabel(appt) || "?"}{appt.selected_options?.length ? ` (${appt.selected_options.map((o) => o.name).join(", ")})` : ""}{appt.selected_upsells?.length ? ` e ${appt.selected_upsells.map((u) => u.name).join(", ")}` : ""}</span></div>
-        <div style={row}><span style={lbl}>Quando</span><span>{cap(start.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" }))}, {hhmm(start)} às {hhmm(new Date(appt.ends_at))}</span></div>
-        <div style={row}><span style={lbl}>Profissional</span><span>{appt.booking_staff?.name || "Sem profissional"}</span></div>
-        <div style={row}><span style={lbl}>Estado</span><span>{STATUS_LABEL[appt.status] || appt.status}</span></div>
-        {appt.customer_phone && <div style={row}><span style={lbl}>Telemóvel</span><a href={`tel:${appt.customer_phone}`} style={{ color: c.bossText, display: "flex", alignItems: "center", gap: 5 }}><Phone size={13} /> {appt.customer_phone}</a></div>}
-        {appt.customer_email && <div style={row}><span style={lbl}>Email</span><span>{appt.customer_email}</span></div>}
+        <div style={row}><span style={lbl}>Estado</span><span>{STATUS_LABEL[lead.status] || lead.status}</span></div>
         <div style={row}>
           <span style={lbl}>Pagamento</span>
           <span>
-            {appt.client_pack_id ? "Pack" : appt.total_price != null ? money(appt.total_price) : "?"}
-            {appt.deposit_status === "paid" ? `, sinal pago ${money(appt.deposit_amount)}` : appt.deposit_status === "pending" ? ", sinal por pagar" : ""}
+            {lead.client_pack_id ? "Pack" : money(total)}
+            {lead.deposit_status === "paid" ? `, sinal pago ${money(lead.deposit_amount)}` : lead.deposit_status === "pending" ? ", sinal por pagar" : ""}
           </span>
         </div>
-        <div style={row}><span style={lbl}>Origem</span><span>{{ app: "App das clientes", online: "Link de marcação", manual: "Equipa", import: "Importada" }[appt.source] || appt.source || "?"}</span></div>
+        {lead.customer_phone && <div style={row}><span style={lbl}>Telemóvel</span><a href={`tel:${lead.customer_phone}`} style={{ color: c.bossText, display: "flex", alignItems: "center", gap: 5 }}><Phone size={13} /> {lead.customer_phone}</a></div>}
+        {lead.customer_email && <div style={row}><span style={lbl}>Email</span><span style={{ overflowWrap: "anywhere" }}>{lead.customer_email}</span></div>}
+        <div style={row}><span style={lbl}>Origem</span><span>{{ app: "App das clientes", online: "Página de marcação", manual: "Equipa", import: "Importada" }[lead.source] || lead.source || "?"}</span></div>
+        {lead.team_notes && <div style={row}><span style={lbl}>Notas</span><span style={{ whiteSpace: "pre-wrap" }}>{lead.team_notes}</span></div>}
       </div>
-
-      {editing ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, background: c.paper, borderRadius: 6, padding: 12, marginBottom: 12 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 }}>
-            <label style={{ ...sans, fontSize: 12.5, color: c.mist }}>Dia<input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} /></label>
-            <label style={{ ...sans, fontSize: 12.5, color: c.mist }}>Hora<input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} /></label>
-            <label style={{ ...sans, fontSize: 12.5, color: c.mist }}>Profissional
-              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
-                {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </label>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={reschedule} disabled={update.isPending} style={btnPrimary}>Guardar nova hora</button>
-            <button type="button" onClick={() => setEditing(false)} style={btnGhost}>Cancelar</button>
-          </div>
-        </div>
-      ) : null}
-
       {error && <div style={{ ...sans, fontSize: 14, color: c.rose, marginBottom: 10 }}>{error}</div>}
-
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {!editing && appt.status !== "cancelled" && <button type="button" onClick={() => setEditing(true)} style={btnGhost}>Reagendar</button>}
-        {past && appt.status !== "completed" && <button type="button" onClick={() => update.mutate({ status: "completed" })} style={{ ...btnGhost, color: c.sage }}>Concluída</button>}
-        {past && appt.status !== "no_show" && <button type="button" onClick={() => update.mutate({ status: "no_show" })} style={{ ...btnGhost, color: c.amber }}>Faltou</button>}
-        {!past && <button type="button" onClick={() => { if (window.confirm("Cancelar esta marcação?")) update.mutate({ status: "cancelled" }); }} style={{ ...btnGhost, color: c.rose }}>Cancelar marcação</button>}
-        {appt.contact_id && <button type="button" onClick={() => onOpenContact({ id: appt.contact_id, name: appt.customer_name })} style={btnGhost}><History size={13} /> Ficha</button>}
+        {past && lead.status !== "completed" && <button type="button" onClick={() => setStatus.mutate("completed")} style={{ ...btnGhost, color: c.sage }}>Concluída</button>}
+        {past && lead.status !== "no_show" && <button type="button" onClick={() => setStatus.mutate("no_show")} style={{ ...btnGhost, color: c.amber }}>Faltou</button>}
+        <button type="button" onClick={() => onEdit(rows)} disabled={visitQuery.isLoading} style={btnPrimary}>Editar marcação</button>
+        {lead.contact_id && <button type="button" onClick={() => onOpenContact({ id: lead.contact_id, name: lead.customer_name })} style={btnGhost}>Abrir a ficha</button>}
       </div>
     </Modal>
   );
 }
 
-/* ---------------------------------------------------------
-   NOVA MARCAÇÃO (feita pela equipa)
---------------------------------------------------------- */
-function NewAppointmentModal({ brandId, statics, initial, onClose }) {
-  const invalidate = useInvalidateAgenda(brandId);
-  const { staff, services, links } = statics;
-  const [contact, setContact] = useState(null);
-  const [newClient, setNewClient] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [serviceId, setServiceId] = useState("");
-  const [extraIds, setExtraIds] = useState([]); // outros serviços na mesma marcação
-  const [staffId, setStaffId] = useState(initial.staffId || staff[0]?.id || "");
-  const [date, setDate] = useState(toDateInput(initial.date));
-  const [time, setTime] = useState(`${String(Math.floor(initial.minutes / 60)).padStart(2, "0")}:${String(initial.minutes % 60).padStart(2, "0")}`);
-  const [duration, setDuration] = useState(60);
-  const [price, setPrice] = useState("");
-  const [packId, setPackId] = useState("");
-  const [warning, setWarning] = useState("");
-  const [error, setError] = useState("");
-
-  const service = services.find((s) => s.id === serviceId);
-  const extras = extraIds.map((id) => services.find((s) => s.id === id)).filter(Boolean);
-  const assigned = links.filter((l) => l.service_id === serviceId).map((l) => l.staff_id);
-  // Só quem faz todos os serviços escolhidos.
-  const doesService = (svId, stId) => { const ids = links.filter((l) => l.service_id === svId).map((l) => l.staff_id); return !ids.length || ids.includes(stId); };
-  const serviceStaff = staff.filter((st) => [serviceId, ...extraIds].filter(Boolean).every((svId) => doesService(svId, st.id)));
-  const categories = [...new Set(services.map((s) => s.category || "Sem categoria"))];
-
-  // Duração e preço: soma dos serviços escolhidos (a equipa pode ajustar à mão).
+// Aviso depois de arrastar: avisar a cliente ou desfazer.
+function MoveToast({ toast, onUndo, onNotify, onClose }) {
   useEffect(() => {
-    if (!service) return;
-    const all = [service, ...extras];
-    setDuration(all.reduce((sum, sv) => sum + (sv.duration_minutes || 0), 0));
-    setPrice(moneyInputValue(all.reduce((sum, sv) => sum + (Number(sv.price) || 0), 0)));
-    if (serviceStaff.length && !serviceStaff.some((st) => st.id === staffId)) setStaffId(serviceStaff[0].id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serviceId, extraIds.join(",")]);
-
-  const packsQuery = useQuery({
-    queryKey: ["contact_packs", contact?.id],
-    enabled: !!contact?.id,
-    queryFn: async () => {
-      const { data, error: err } = await supabase.from("client_packs").select("*").eq("contact_id", contact.id).eq("status", "active");
-      if (err) throw err;
-      return data;
-    },
-  });
-  const usablePacks = (packsQuery.data || []).filter((p) => {
-    const ids = p.service_ids || [];
-    return !extraIds.length && p.sessions_used < p.sessions_total && (!p.expires_at || new Date(p.expires_at) > new Date()) && (!ids.length || ids.includes(serviceId));
-  });
-
-  const save = useMutation({
-    mutationFn: async (force) => {
-      const start = new Date(`${date}T${time}:00`);
-      if (Number.isNaN(start.getTime())) throw new Error("Data ou hora inválida.");
-      if (Number.isNaN(parseMoney(price))) throw new Error("O preço não parece válido (ex: 12,50).");
-      const end = new Date(start.getTime() + Number(duration) * 60000);
-
-      // Aviso (não bloqueia): sobreposição com outra marcação da mesma profissional.
-      if (!force) {
-        const { data: clash } = await supabase.from("booking_appointments").select("id, customer_name")
-          .eq("brand_id", brandId).eq("staff_id", staffId).in("status", ["confirmed", "pending_payment"])
-          .lt("starts_at", end.toISOString()).gt("ends_at", start.toISOString()).limit(1);
-        if (clash?.length) return { clash: clash[0].customer_name };
-        const { data: gbusy } = await supabase.from("booking_external_busy").select("id")
-          .eq("brand_id", brandId).eq("staff_id", staffId)
-          .lt("starts_at", end.toISOString()).gt("ends_at", start.toISOString()).limit(1);
-        if (gbusy?.length) return { google: true };
-      }
-
-      let c2 = contact;
-      if (newClient) {
-        const normalized = normalizePhone(phone);
-        if (!name.trim()) throw new Error("Escreva o nome da cliente.");
-        if (normalized) {
-          const { data: existing } = await supabase.from("contacts").select("id, name, email, phone").eq("brand_id", brandId).eq("phone", normalized).maybeSingle();
-          if (existing) c2 = existing;
-        }
-        if (!c2) {
-          const { data: created, error: err } = await supabase.from("contacts").insert({ brand_id: brandId, name: name.trim(), phone: normalized || null, source: "manual" }).select("id, name, email, phone").single();
-          if (err) throw err;
-          c2 = created;
-        }
-      }
-      if (!c2) throw new Error("Escolha a cliente.");
-
-      if (packId) {
-        const pack = usablePacks.find((p) => p.id === packId);
-        const { error: err } = await supabase.from("client_packs").update({ sessions_used: pack.sessions_used + 1 }).eq("id", pack.id).eq("sessions_used", pack.sessions_used);
-        if (err) throw err;
-      }
-      const { error: err } = await supabase.from("booking_appointments").insert({
-        brand_id: brandId, service_id: serviceId, staff_id: staffId, contact_id: c2.id,
-        customer_name: c2.name, customer_phone: c2.phone || null, customer_email: c2.email || null,
-        starts_at: start.toISOString(), ends_at: end.toISOString(), status: "confirmed",
-        total_price: parseMoney(price), selected_upsells: [],
-        extra_services: extras.map((x) => ({ id: x.id, name: x.name, duration_minutes: x.duration_minutes, price: x.price })),
-        deposit_required: false, deposit_status: "not_required", client_pack_id: packId || null, source: "manual",
-      });
-      if (err) throw err;
-      return { ok: true };
-    },
-    onSuccess: (res) => {
-      if (res?.google) { setWarning(`${staff.find((s) => s.id === staffId)?.name} tem esse horário ocupado no Google Agenda.`); return; }
-      if (res?.clash) { setWarning(`${staff.find((s) => s.id === staffId)?.name} já tem uma marcação nesse horário (${res.clash}).`); return; }
-      invalidate();
-      onClose();
-    },
-    onError: (err) => setError(err.message),
-  });
-
-  const submit = (force = false) => {
-    setError("");
-    if (!serviceId) return setError("Escolha o serviço.");
-    if (!staffId) return setError("Escolha a profissional.");
-    save.mutate(force);
-  };
-  const small = { ...sans, fontSize: 12.5, color: c.mist };
-
+    if (toast.busy) return undefined;
+    const t = setTimeout(onClose, toast.done ? 4000 : 12000);
+    return () => clearTimeout(t);
+  }, [toast, onClose]);
   return (
-    <Modal title="Nova marcação" onClose={onClose} width={500}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <span style={small}>Cliente</span>
-            <button type="button" onClick={() => { setNewClient(!newClient); setContact(null); }} style={{ ...sans, fontSize: 12.5, color: c.bossText, background: "none", border: "none", cursor: "pointer" }}>
-              {newClient ? "Procurar cliente existente" : "+ Cliente nova"}
-            </button>
-          </div>
-          {newClient ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
-              <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome" />
-              <input style={inputStyle} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Telemóvel" inputMode="tel" />
-            </div>
-          ) : (
-            <ContactPicker brandId={brandId} value={contact} onChange={setContact} />
-          )}
-        </div>
+    <div role="status" style={{ ...sans, position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 84px)", zIndex: 60, width: "min(560px, calc(100vw - 24px))", background: c.ink, color: c.folha, borderRadius: 3, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 14 }}>
+      <span style={{ flex: "1 1 220px" }}>{toast.text}</span>
+      {!toast.done && (
+        <>
+          {toast.canNotify && <button type="button" disabled={toast.busy} onClick={onNotify} style={{ ...sans, fontSize: 14, fontWeight: 700, background: c.folha, color: c.ink, border: "none", borderRadius: 3, padding: "6px 12px", cursor: "pointer" }}>Avisar a cliente</button>}
+          <button type="button" disabled={toast.busy} onClick={onUndo} style={{ ...sans, fontSize: 14, fontWeight: 700, background: "none", color: c.folha, border: `1px solid ${c.folha}`, borderRadius: 3, padding: "6px 12px", cursor: "pointer" }}>Desfazer</button>
+        </>
+      )}
+      <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: "none", border: "none", color: c.folha, cursor: "pointer", padding: 4 }}><X size={15} /></button>
+    </div>
+  );
+}
 
-        <label style={small}>Serviço
-          <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
-            <option value="">Escolher…</option>
-            {categories.map((cat) => (
-              <optgroup key={cat} label={cat}>
-                {services.filter((s) => (s.category || "Sem categoria") === cat).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-
-        {service && (
-          <div>
-            {extras.map((x) => (
-              <div key={x.id} style={{ ...sans, fontSize: 14, color: c.ink, display: "flex", alignItems: "center", gap: 8, padding: "6px 0" }}>
-                <span style={{ flex: 1 }}>+ {x.name} <span style={{ color: c.mist }}>({x.duration_minutes} min)</span></span>
-                <button type="button" onClick={() => setExtraIds((ids) => ids.filter((id) => id !== x.id))} aria-label={`Tirar ${x.name}`} style={{ background: "none", border: "none", cursor: "pointer", color: c.mist, padding: 4 }}><X size={15} /></button>
-              </div>
-            ))}
-            <label style={small}>Juntar outro serviço
-              <select value="" onChange={(e) => { const id = e.target.value; if (id) setExtraIds((ids) => [...ids, id]); }} style={{ ...inputStyle, marginTop: 4 }}>
-                <option value="">Escolher…</option>
-                {categories.map((cat) => (
-                  <optgroup key={cat} label={cat}>
-                    {services.filter((sv) => (sv.category || "Sem categoria") === cat && sv.id !== serviceId && !extraIds.includes(sv.id)).map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
-          <label style={small}>Profissional
-            <select value={staffId} onChange={(e) => setStaffId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
-              {serviceStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-          <label style={small}>Dia<input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} /></label>
-          <label style={small}>Hora<input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} /></label>
-          <label style={small}>Duração (min)<input type="number" min={5} step={5} value={duration} onChange={(e) => setDuration(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} /></label>
-          <label style={small}>Preço (€)<MoneyInput value={price} onChange={setPrice} style={{ marginTop: 4 }} placeholder="0,00" /></label>
-        </div>
-
-        {usablePacks.length > 0 && (
-          <label style={small}>Pagamento
-            <select value={packId} onChange={(e) => setPackId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
-              <option value="">Paga no dia</option>
-              {usablePacks.map((p) => <option key={p.id} value={p.id}>Usar sessão do {p.name} ({p.sessions_total - p.sessions_used} por usar)</option>)}
-            </select>
-          </label>
-        )}
-
-        {warning && (
-          <div style={{ ...sans, fontSize: 14, color: c.ink, background: c.amberSoft, borderRadius: 6, padding: "10px 12px", display: "flex", gap: 8, alignItems: "flex-start" }}>
-            <AlertTriangle size={16} color={c.amber} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div style={{ flex: 1 }}>
-              {warning}
-              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button type="button" onClick={() => { setWarning(""); submit(true); }} style={{ ...btnGhost, padding: "5px 12px", minHeight: 0 }}>Marcar mesmo assim</button>
-              </div>
-            </div>
-          </div>
-        )}
-        {error && <div style={{ ...sans, fontSize: 14, color: c.rose }}>{error}</div>}
-        <button type="button" onClick={() => submit(false)} disabled={save.isPending} style={{ ...btnPrimary, width: "fit-content" }}>{save.isPending ? "A marcar…" : "Marcar"}</button>
-        <div style={small}>Marcações feitas pela equipa não pedem sinal. Os lembretes automáticos saem na mesma.</div>
-      </div>
-    </Modal>
+function StatTile({ label, value, tone }) {
+  return (
+    <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "10px 14px", minWidth: 0 }}>
+      <div style={{ ...sans, fontSize: 12.5, color: c.mist }}>{label}</div>
+      <div style={{ ...serif, fontSize: 20, color: tone || c.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{value}</div>
+    </div>
   );
 }
 
@@ -604,14 +459,26 @@ function NewAppointmentModal({ brandId, statics, initial, onClose }) {
    AGENDA
 --------------------------------------------------------- */
 export default function AgendaCalendar({ brand, session, onOpenContact }) {
+  const qc = useQueryClient();
   const staticsQuery = useAgendaStatics(brand.id);
   const statics = staticsQuery.data || { staff: [], services: [], links: [] };
-  const isNarrow = typeof window !== "undefined" && window.innerWidth < 720;
-  const [view, setView] = useUrlState("vista", isNarrow ? "day" : "week");
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 720);
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < 720);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const [view, setView] = useUrlState("vista", narrow ? "day" : "week");
   const [cursor, setCursor] = useState(() => startOfDay(new Date()));
   const [staffFilter, setStaffFilter] = useState(null); // null = ainda não escolhido
   const [openAppt, setOpenAppt] = useState(null);
+  const [editRows, setEditRows] = useState(null);
   const [newAt, setNewAt] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [toast, setToast] = useState(null);
+  const suppressRef = useRef(false);
+  const columnsRef = useRef([]);
+  const statsQuery = useAgendaStats(brand.id);
 
   // A profissional com o email da sessão vê só a agenda dela por omissão.
   useEffect(() => {
@@ -620,16 +487,38 @@ export default function AgendaCalendar({ brand, session, onOpenContact }) {
     setStaffFilter(me ? me.id : "all");
   }, [staticsQuery.isSuccess, statics.staff, session, staffFilter]);
 
+  // Abrir pela lista de Marcações (?marcacao=<id>) ou "Nova marcação" (?marcacao=nova).
+  useEffect(() => {
+    const target = getParam("marcacao");
+    if (!target) return;
+    setParams({ marcacao: null });
+    if (target === "nova") { setNewAt({ date: startOfDay(new Date()), minutes: 10 * 60, staffId: null }); return; }
+    supabase.from("booking_appointments").select("*, booking_services(name, category), booking_staff(name)").eq("brand_id", brand.id).eq("id", target).maybeSingle()
+      .then(({ data }) => { if (data) { setCursor(startOfDay(new Date(data.starts_at))); setOpenAppt(data); } });
+  }, [brand.id]);
+
   const [from, to] = visibleRange(view, cursor);
   const apptsQuery = useAgendaAppointments(brand.id, from, to);
   const scheduleQuery = useAgendaSchedule(brand.id, from, to);
   const busyQuery = useAgendaExternalBusy(brand.id, from, to);
   const filter = staffFilter || "all";
-  const appts = (apptsQuery.data || []).filter((a) => filter === "all" || a.staff_id === filter);
+  const allAppts = apptsQuery.data || [];
+  const appts = allAppts.filter((a) => filter === "all" || a.staff_id === filter);
   const colorFor = useMemo(() => {
     const map = Object.fromEntries(statics.staff.map((s, i) => [s.id, STAFF_COLORS[i % STAFF_COLORS.length]]));
     return (id) => map[id] || c.mist;
   }, [statics.staff]);
+
+  // "1 de 3": posição da parte dentro da visita.
+  const partOf = useMemo(() => {
+    const groups = {};
+    for (const a of allAppts) if (a.visit_id) (groups[a.visit_id] ||= []).push(a);
+    for (const list of Object.values(groups)) list.sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
+    return (a) => {
+      const list = a.visit_id && groups[a.visit_id];
+      return list && list.length > 1 ? `${list.findIndex((x) => x.id === a.id) + 1} de ${list.length}` : "";
+    };
+  }, [allAppts]);
 
   // Horas mostradas: do início ao fim do horário mais largo (com margem).
   const rules = scheduleQuery.data?.rules || [];
@@ -682,9 +571,9 @@ export default function AgendaCalendar({ brand, session, onOpenContact }) {
   };
 
   const title = view === "day"
-    ? cap(cursor.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))
+    ? cap(cursor.toLocaleDateString("pt-PT", { weekday: narrow ? "short" : "long", day: "numeric", month: "long", ...(narrow ? {} : { year: "numeric" }) }))
     : view === "week"
-      ? `${from.toLocaleDateString("pt-PT", { day: "numeric", month: "long" })} a ${addDays(to, -1).toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric" })}`
+      ? `${from.toLocaleDateString("pt-PT", { day: "numeric", month: narrow ? "short" : "long" })} a ${addDays(to, -1).toLocaleDateString("pt-PT", { day: "numeric", month: narrow ? "short" : "long", ...(narrow ? {} : { year: "numeric" }) })}`
       : cap(cursor.toLocaleDateString("pt-PT", { month: "long", year: "numeric" }));
 
   let columns = [];
@@ -699,18 +588,143 @@ export default function AgendaCalendar({ brand, session, onOpenContact }) {
     columns = Array.from({ length: 7 }, (_, i) => {
       const d = addDays(from, i);
       return {
-        key: d.toISOString(), date: d, staffId: filter === "all" ? null : filter, highlight: sameDay(d, new Date()), compact: filter === "all",
-        title: `${DAY_NAMES[d.getDay()]} ${d.getDate()}`,
+        key: d.toISOString(), date: d, staffId: filter === "all" ? null : filter, highlight: sameDay(d, new Date()), compact: filter === "all" || narrow,
+        title: narrow ? `${DAY_NAMES[d.getDay()].charAt(0)} ${d.getDate()}` : `${DAY_NAMES[d.getDay()]} ${d.getDate()}`,
         appts: appts.filter((a) => sameDay(new Date(a.starts_at), d)),
         blocked: filter === "all" ? [] : blockedFor(filter, d),
         busy: busyFor(filter === "all" ? null : filter, d),
       };
     });
   }
+  columnsRef.current = columns;
 
-  const pill = (on) => ({ ...sans, fontSize: 13.5, fontWeight: 700, borderRadius: 999, padding: "6px 13px", cursor: "pointer", border: `1px solid ${on ? c.boss : c.lineStrong}`, background: on ? c.boss : c.folha, color: on ? c.onBoss : c.ink });
+  /* ---------- arrastar ---------- */
+  const moveMutation = useMutation({
+    mutationFn: async ({ id, patch }) => {
+      const { error } = await supabase.from("booking_appointments").update(patch).eq("id", id).eq("brand_id", brand.id);
+      if (error) throw error;
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["agenda", brand.id] });
+      qc.invalidateQueries({ queryKey: ["agenda_stats", brand.id] });
+      qc.invalidateQueries({ queryKey: ["agenda_visit"] });
+      qc.invalidateQueries({ queryKey: ["booking_list", brand.id] });
+      qc.invalidateQueries({ queryKey: ["booking_appointments", brand.id] });
+    },
+  });
 
+  const drop = (appt, state) => {
+    const col = columnsRef.current.find((cc) => cc.key === state.colKey);
+    if (!col || state.minutes == null) return;
+    const start = new Date(startOfDay(col.date).getTime() + state.minutes * 60000);
+    // Corrige a mudança de hora (verão/inverno) no próprio dia.
+    start.setHours(Math.floor(state.minutes / 60), state.minutes % 60, 0, 0);
+    const durationMs = new Date(appt.ends_at) - new Date(appt.starts_at);
+    const staffId = col.staffId || appt.staff_id;
+    if (start.getTime() === new Date(appt.starts_at).getTime() && staffId === appt.staff_id) return;
+    const before = { starts_at: appt.starts_at, ends_at: appt.ends_at, staff_id: appt.staff_id, reminder_24h_sent: appt.reminder_24h_sent ?? false, reminder_1h_sent: appt.reminder_1h_sent ?? false, post_visit_sent: appt.post_visit_sent ?? false };
+    const timeChanged = start.getTime() !== new Date(appt.starts_at).getTime();
+    const patch = { starts_at: start.toISOString(), ends_at: new Date(start.getTime() + durationMs).toISOString(), staff_id: staffId, ...(timeChanged ? { reminder_24h_sent: false, reminder_1h_sent: false, post_visit_sent: false } : {}) };
+    // Mostra já na nova posição (a resposta do servidor confirma).
+    qc.setQueryData(["agenda", brand.id, from.toISOString(), to.toISOString()], (old) => (old || []).map((a) => (a.id === appt.id ? { ...a, ...patch, booking_staff: { name: statics.staff.find((s) => s.id === staffId)?.name } } : a)));
+    const staffName = statics.staff.find((s) => s.id === staffId)?.name;
+    const when = `${cap(start.toLocaleDateString("pt-PT", { weekday: "short" }).replace(".", ""))} ${start.getDate()}, às ${hhmm(start)}`;
+    moveMutation.mutate({ id: appt.id, patch }, {
+      onSuccess: () => setToast({ id: appt.id, visitId: appt.visit_id, before, text: `${appt.customer_name} passou para ${when}${staffName ? ` com ${staffName}` : ""}.`, canNotify: !!(appt.customer_phone || appt.customer_email) && start > new Date() }),
+      onError: (err) => setToast({ done: true, text: `Não foi possível mudar: ${err.message}` }),
+    });
+  };
+
+  const startPress = (appt, e) => {
+    if (view === "month") return;
+    const isTouch = e.pointerType === "touch" || e.pointerType === "pen";
+    const startX = e.clientX, startY = e.clientY;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const grabOffset = ((startY - rect.top) / HOUR_PX) * 60;
+    const duration = (new Date(appt.ends_at) - new Date(appt.starts_at)) / 60000;
+    let active = false;
+    let state = { appt, colKey: null, minutes: null, duration };
+    let timer = null;
+
+    const update = (x, y) => {
+      const el = document.elementFromPoint(x, y)?.closest?.("[data-agenda-col]");
+      if (!el) { state = { ...state, colKey: null, minutes: null }; setDrag(state); return; }
+      const r = el.getBoundingClientRect();
+      let minutes = gridStart + ((y - r.top) / HOUR_PX) * 60 - grabOffset;
+      minutes = Math.round(minutes / 15) * 15;
+      minutes = Math.max(gridStart, Math.min(minutes, gridEnd - Math.min(duration, gridEnd - gridStart)));
+      if (minutes === state.minutes && el.dataset.agendaCol === state.colKey) return;
+      state = { ...state, colKey: el.dataset.agendaCol, minutes };
+      setDrag(state);
+    };
+    const activate = (x, y) => {
+      active = true;
+      try { navigator.vibrate?.(12); } catch { /* sem vibração */ }
+      update(x, y);
+    };
+    const onMove = (ev) => {
+      if (!active) {
+        const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        if (isTouch) { if (dist > 8) cleanup(); return; } // é para deslizar a agenda
+        if (dist < 5) return;
+        activate(ev.clientX, ev.clientY);
+        return;
+      }
+      update(ev.clientX, ev.clientY);
+    };
+    const blockScroll = (ev) => { if (active && ev.cancelable) ev.preventDefault(); };
+    const onUp = () => {
+      const wasActive = active;
+      cleanup();
+      if (!wasActive) return;
+      suppressRef.current = true;
+      setTimeout(() => { suppressRef.current = false; }, 80);
+      drop(appt, state);
+    };
+    const onCancel = () => cleanup();
+    function cleanup() {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("touchmove", blockScroll);
+      setDrag(null);
+    }
+    if (isTouch) timer = setTimeout(() => activate(startX, startY), 380);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("touchmove", blockScroll, { passive: false });
+  };
+
+  const undo = () => {
+    if (!toast?.id) return;
+    setToast((t) => ({ ...t, busy: true }));
+    moveMutation.mutate({ id: toast.id, patch: toast.before }, {
+      onSuccess: () => setToast({ done: true, text: "Voltou ao sítio de antes." }),
+      onError: (err) => setToast({ done: true, text: `Não foi possível desfazer: ${err.message}` }),
+    });
+  };
+  const notify = async () => {
+    if (!toast?.id) return;
+    setToast((t) => ({ ...t, busy: true }));
+    let leadId = toast.id;
+    if (toast.visitId) {
+      const { data } = await supabase.from("booking_appointments").select("id, visit_id, visit_lead, starts_at").eq("brand_id", brand.id).eq("visit_id", toast.visitId).neq("status", "cancelled").order("starts_at");
+      const first = (data || []).filter((r) => r.visit_id === toast.visitId)[0];
+      if (first) leadId = first.id;
+    }
+    const { data, error } = await supabase.functions.invoke("booking-notify-change", { body: { brandId: brand.id, appointmentId: leadId } });
+    setToast({ done: true, text: error || data?.error ? `Não deu para avisar: ${data?.error || error.message}` : "A cliente foi avisada." });
+  };
+
+  const openAppointment = (a) => { if (!suppressRef.current) setOpenAppt(a); };
+  const openSlot = (date, minutes, staffId) => { if (!suppressRef.current) setNewAt({ date, minutes, staffId: staffId || (filter === "all" ? null : filter) }); };
+
+  const pill = (on) => ({ ...sans, fontSize: 13.5, fontWeight: 700, borderRadius: 999, padding: "6px 13px", cursor: "pointer", border: `1px solid ${on ? c.boss : c.lineStrong}`, background: on ? c.boss : c.folha, color: on ? c.onBoss : c.ink, whiteSpace: "nowrap" });
   const foreignTz = deviceOutsidePortugal();
+  const stats = statsQuery.data;
+  const minColWidth = view === "day" ? (narrow ? 96 : 150) : narrow ? 44 : filter === "all" ? 110 : 90;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -719,20 +733,30 @@ export default function AgendaCalendar({ brand, session, onOpenContact }) {
           <strong style={{ color: c.amber }}>Atenção ao fuso horário.</strong> Este aparelho está noutro fuso ({foreignTz}), por isso as horas da agenda não estão em hora de Portugal. Acerte a data e hora do aparelho para Portugal (Lisboa) para ver as marcações à hora certa.
         </div>
       )}
+
+      {!narrow && stats && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+          <StatTile label="Marcações hoje" value={stats.today} />
+          <StatTile label="Sinal por pagar" value={stats.pending} tone={stats.pending ? c.amber : undefined} />
+          <StatTile label="Faltaram este mês" value={stats.noShow} />
+          <StatTile label="Próxima" value={stats.next ? `${hhmm(new Date(stats.next.starts_at))} ${stats.next.customer_name}` : "Nenhuma"} />
+        </div>
+      )}
+
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 4 }}>
           <button type="button" onClick={() => move(-1)} style={{ ...btnGhost, padding: "6px 9px", minHeight: 36 }} aria-label="Anterior"><ChevronLeft size={16} /></button>
           <button type="button" onClick={() => setCursor(startOfDay(new Date()))} style={{ ...btnGhost, padding: "6px 12px", minHeight: 36 }}>Hoje</button>
           <button type="button" onClick={() => move(1)} style={{ ...btnGhost, padding: "6px 9px", minHeight: 36 }} aria-label="Seguinte"><ChevronRight size={16} /></button>
         </div>
-        <div style={{ ...serif, fontSize: 17, color: c.ink, flex: "1 1 180px" }}>{title}</div>
+        <div style={{ ...serif, fontSize: 17, color: c.ink, flex: "1 1 140px" }}>{title}</div>
         <div style={{ display: "flex", gap: 4 }}>
-          {VIEWS.map(([key, label]) => <button key={key} type="button" onClick={() => setView(key)} style={pill(view === key)}>{label}</button>)}
+          {VIEWS.filter(([key]) => !narrow || key !== "month").map(([key, label]) => <button key={key} type="button" onClick={() => setView(key)} style={pill(view === key)}>{label}</button>)}
         </div>
-        <button type="button" onClick={() => setNewAt({ date: cursor, minutes: 10 * 60, staffId: filter === "all" ? null : filter })} style={{ ...btnPrimary, minHeight: 36, padding: "6px 14px" }}><Plus size={14} /> Marcação</button>
+        <button type="button" onClick={() => setNewAt({ date: cursor, minutes: 10 * 60, staffId: filter === "all" ? null : filter })} style={{ ...btnPrimary, minHeight: 36, padding: "6px 14px" }}><Plus size={14} /> {narrow ? "Marcar" : "Nova marcação"}</button>
       </div>
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: narrow ? "nowrap" : "wrap", overflowX: narrow ? "auto" : "visible", paddingBottom: narrow ? 2 : 0 }}>
         <button type="button" onClick={() => setStaffFilter("all")} style={pill(filter === "all")}>Todas</button>
         {statics.staff.map((s) => (
           <button key={s.id} type="button" onClick={() => setStaffFilter(s.id)} style={{ ...pill(filter === s.id), display: "flex", alignItems: "center", gap: 6 }}>
@@ -741,25 +765,49 @@ export default function AgendaCalendar({ brand, session, onOpenContact }) {
         ))}
       </div>
 
+      <div style={{ ...sans, fontSize: 12.5, color: c.mist }}>
+        {narrow ? "Mantém o dedo numa marcação e arrasta. Toca para ver." : "Arrasta uma marcação para outra hora ou outra profissional. Clica para ver ou editar."}
+      </div>
+
       {!statics.staff.length && staticsQuery.isSuccess ? (
-        <div style={{ ...sans, fontSize: 14, color: c.mist, background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 20 }}>Crie primeiro as profissionais e o horário de cada uma (em Configuração).</div>
+        <div style={{ ...sans, fontSize: 14, color: c.mist, background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 20 }}>Crie primeiro as profissionais e o horário de cada uma (em Configurar).</div>
       ) : view === "month" ? (
-        <MonthGrid cursor={cursor} appts={appts} colorFor={colorFor} onDay={(d) => { setCursor(d); setView("day"); }} onOpen={setOpenAppt} />
+        <MonthGrid cursor={cursor} appts={appts} colorFor={colorFor} onDay={(d) => { setCursor(d); setView("day"); }} onOpen={openAppointment} />
       ) : (
         <TimeGrid
           columns={columns}
           gridStart={gridStart}
           gridEnd={gridEnd}
           colorFor={colorFor}
-          minColWidth={view === "day" ? 150 : filter === "all" ? 110 : 90}
-          onSlot={(date, minutes, staffId) => setNewAt({ date, minutes, staffId: staffId || (filter === "all" ? null : filter) })}
-          onOpen={setOpenAppt}
+          minColWidth={minColWidth}
+          gutter={narrow ? 40 : 48}
+          onSlot={openSlot}
+          onOpen={openAppointment}
+          onPress={startPress}
+          partOf={partOf}
+          drag={drag}
         />
       )}
-      <div style={{ ...sans, fontSize: 12.5, color: c.mist }}>Clique num espaço livre para marcar. A cinzento: fora do horário ou de folga. Com traço âmbar: ocupado no Google Agenda da profissional.</div>
+      <div style={{ ...sans, fontSize: 12.5, color: c.mist, lineHeight: 1.6 }}>
+        Contorno tracejado: sinal por pagar. Riscada: faltou. "1 de 3": uma parte de uma visita com vários serviços. A cinzento: fora do horário ou de folga. Com traço âmbar: ocupado no Google Agenda da profissional.
+      </div>
 
-      {openAppt && <AppointmentModal brandId={brand.id} appt={openAppt} staff={statics.staff} onClose={() => setOpenAppt(null)} onOpenContact={(ct) => { setOpenAppt(null); onOpenContact(ct); }} />}
-      {newAt && staticsQuery.isSuccess && <NewAppointmentModal brandId={brand.id} statics={statics} initial={newAt} onClose={() => setNewAt(null)} />}
+      {openAppt && (
+        <VisitPanel
+          brandId={brand.id}
+          appt={openAppt}
+          onClose={() => setOpenAppt(null)}
+          onEdit={(rows) => { setOpenAppt(null); setEditRows(rows); }}
+          onOpenContact={(ct) => { setOpenAppt(null); onOpenContact(ct); }}
+        />
+      )}
+      {editRows && staticsQuery.isSuccess && (
+        <AppointmentEditor brandId={brand.id} statics={statics} visitRows={editRows} onClose={() => setEditRows(null)} onSaved={(msg) => msg && setToast({ done: true, text: msg })} />
+      )}
+      {newAt && staticsQuery.isSuccess && (
+        <AppointmentEditor brandId={brand.id} statics={statics} initial={newAt} onClose={() => setNewAt(null)} onSaved={(msg) => msg && setToast({ done: true, text: msg })} />
+      )}
+      {toast && <MoveToast toast={toast} onUndo={undo} onNotify={notify} onClose={() => setToast(null)} />}
     </div>
   );
 }

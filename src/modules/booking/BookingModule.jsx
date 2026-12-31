@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../../lib/supabaseClient.js";
-import { c, sans, serif, Eyebrow, Modal, inputStyle, btnPrimary, btnGhost, PAGE_FONT_OPTIONS, PAGE_COLOR_SWATCHES, DEFAULT_PAGE_STYLE, display } from "../../shared/theme.jsx";
+import { c, sans, serif, Modal, inputStyle, btnPrimary, btnGhost, PAGE_FONT_OPTIONS, PAGE_COLOR_SWATCHES, DEFAULT_PAGE_STYLE, display } from "../../shared/theme.jsx";
 import BookingFlow, { BrandHeader } from "./BookingFlow.jsx";
 import { usePublicBookingPage, brandThemeVars, brandStyle, T, STANDALONE_SLUG, bookingPath, apptServicesLabel } from "./publicBooking.js";
 import ImportAgendaModal from "./ImportAgendaModal.jsx";
@@ -11,10 +11,12 @@ import StripeImportModal from "./StripeImportModal.jsx";
 import { MoneyInput, parseMoney, moneyInputValue, ServiceUpsellPicker, useUpsellLinks, useSetServiceUpsells, UpsellLibrarySection, OptionGroupsEditor, normalizeOptionGroups, optionGroupsToForm } from "./ServiceOptions.jsx";
 import GoogleCalendarPanel from "./GoogleCalendarPanel.jsx";
 import AgendaCalendar from "./AgendaCalendar.jsx";
-import { ClientAppSection, StripeAccountSection, PacksSection } from "./ClientAppAdmin.jsx";
-import { ReferralSection } from "./ReferralAdmin.jsx";
-import { ArrowLeft, Plus, Trash2, Pencil, Link2, CheckCircle2, Calendar as CalendarIcon, User, History, Upload, CreditCard } from "lucide-react";
-import { useUrlState } from "../../shared/urlState.js";
+import { ClientAppSection, StripeAccountSection } from "./ClientAppAdmin.jsx";
+import MarcacoesView from "./MarcacoesView.jsx";
+import PacksView from "./PacksView.jsx";
+import SetupSteps, { readyCount } from "./SetupSteps.jsx";
+import { ArrowLeft, Plus, Trash2, Pencil, Link2, CheckCircle2, User, Upload, CreditCard } from "lucide-react";
+import { useUrlState, getParam, setParams } from "../../shared/urlState.js";
 
 async function uploadStaffPhoto(brandId, staffId, file) {
   const ext = file.name.split(".").pop();
@@ -222,21 +224,6 @@ function useRemoveTimeOff(staffId) {
 /* ---------------------------------------------------------
    DATA — marcações + lembretes
 --------------------------------------------------------- */
-function useAppointments(brandId) {
-  return useQuery({
-    queryKey: ["booking_appointments", brandId],
-    enabled: !!brandId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("booking_appointments")
-        .select("*, booking_services(name), booking_staff(name)")
-        .eq("brand_id", brandId)
-        .order("starts_at", { ascending: true });
-      if (error) throw error;
-      return data;
-    },
-  });
-}
 function useContactHistory(brandId, contactId) {
   return useQuery({
     queryKey: ["booking_contact_history", contactId],
@@ -930,94 +917,6 @@ function ContactHistoryModal({ brand, contactId, contactName, onClose }) {
   );
 }
 
-const STATUS_LABEL = {
-  confirmed: "Confirmada", completed: "Concluída", cancelled: "Cancelada", no_show: "Faltou", pending_payment: "Sinal por pagar",
-};
-
-function useSetAppointmentStatus(brandId) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, status }) => {
-      const { error } = await supabase.from("booking_appointments").update({ status }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["booking_appointments", brandId] });
-      qc.invalidateQueries({ queryKey: ["client_packs", brandId] });
-    },
-  });
-}
-
-function AppointmentsSection({ brand, staff }) {
-  const appointmentsQuery = useAppointments(brand.id);
-  const setStatus = useSetAppointmentStatus(brand.id);
-  const [historyFor, setHistoryFor] = useState(null);
-  const [tab, setTab] = useState("upcoming");
-  const [importing, setImporting] = useState(false);
-  const now = Date.now();
-  const all = appointmentsQuery.data || [];
-  const upcoming = all.filter((a) => new Date(a.ends_at).getTime() >= now && ["confirmed", "pending_payment"].includes(a.status));
-  const past = all
-    .filter((a) => new Date(a.ends_at).getTime() < now && !(a.status === "cancelled" && a.deposit_status === "failed"))
-    .reverse()
-    .slice(0, 150);
-  const list = tab === "upcoming" ? upcoming : past;
-  const small = { ...sans, fontSize: 12.5, background: "none", border: `1px solid ${c.line}`, borderRadius: 6, padding: "5px 10px", cursor: "pointer" };
-
-  return (
-    <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
-        <div style={{ ...serif, fontSize: 15.5, color: c.ink }}>Marcações</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button onClick={() => setImporting(true)} style={{ ...btnGhost, padding: "6px 12px" }}><Upload size={12} /> Importar CSV</button>
-          <button onClick={() => document.getElementById("ghl-import")?.scrollIntoView({ behavior: "smooth", block: "start" })} style={{ ...btnGhost, padding: "6px 12px" }}><Upload size={12} /> Importar do GoHighLevel</button>
-        </div>
-      </div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        {[["upcoming", `Próximas (${upcoming.length})`], ["past", "Passadas"]].map(([key, label]) => (
-          <button
-            key={key}
-            onClick={() => setTab(key)}
-            style={{ ...sans, fontSize: 13.5, fontWeight: 600, borderRadius: 999, padding: "6px 14px", cursor: "pointer", border: "none", background: tab === key ? c.boss : c.paper, color: tab === key ? c.onBoss : c.ink }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 560, overflowY: "auto" }}>
-        {list.map((a) => (
-          <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 12, background: c.paper, borderRadius: 6, padding: "10px 14px", flexWrap: "wrap" }}>
-            <CalendarIcon size={15} color={c.bossText} style={{ flexShrink: 0 }} />
-            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-              <button onClick={() => a.contact_id && setHistoryFor({ id: a.contact_id, name: a.customer_name })} style={{ ...sans, fontSize: 14.5, fontWeight: 600, color: c.ink, background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex", alignItems: "center", gap: 5, textAlign: "left" }}>
-                {apptServicesLabel(a)}, {a.customer_name} <History size={11} color={c.mist} />
-              </button>
-              <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginTop: 2 }}>
-                {new Date(a.starts_at).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" })}, {a.booking_staff?.name || "sem profissional"}
-                {a.client_pack_id ? ", pack" : a.total_price != null ? `, ${money(a.total_price)}` : ""}
-                {a.deposit_status === "paid" ? `, sinal pago ${money(a.deposit_amount)}` : ""}
-                {a.source === "app" ? ", marcada na app" : ""}
-                {tab === "past" || a.status === "pending_payment" ? `. ${STATUS_LABEL[a.status] || a.status}` : ""}
-              </div>
-            </div>
-            {tab === "upcoming" ? (
-              <button onClick={() => setStatus.mutate({ id: a.id, status: "cancelled" })} style={{ ...small, color: c.rose }}>Cancelar</button>
-            ) : a.status === "confirmed" || a.status === "completed" || a.status === "no_show" ? (
-              <div style={{ display: "flex", gap: 6 }}>
-                {a.status !== "completed" && <button onClick={() => setStatus.mutate({ id: a.id, status: "completed" })} style={{ ...small, color: c.sage }}>Concluída</button>}
-                {a.status !== "no_show" && <button onClick={() => setStatus.mutate({ id: a.id, status: "no_show" })} style={{ ...small, color: c.amber }}>Faltou</button>}
-              </div>
-            ) : null}
-          </div>
-        ))}
-        {!list.length && <div style={{ ...sans, fontSize: 13.5, color: c.mistLight, textAlign: "center", padding: "16px 0" }}>{tab === "upcoming" ? "Sem marcações futuras." : "Sem marcações passadas."}</div>}
-      </div>
-      {historyFor && <ContactHistoryModal brand={brand} contactId={historyFor.id} contactName={historyFor.name} onClose={() => setHistoryFor(null)} />}
-      {importing && <ImportAgendaModal brand={brand} staff={staff} onClose={() => setImporting(false)} />}
-    </div>
-  );
-}
-
 /* ---------------------------------------------------------
    LEMBRETES
 --------------------------------------------------------- */
@@ -1330,21 +1229,42 @@ function PaymentSettingsSection({ brand }) {
 
 /* ---------------------------------------------------------
    MÓDULO
+   Separadores: Agenda, Marcações, Packs e indicações, Configurar
+   (plano de simplificação, parte 5). Os separadores antigos abrem no
+   sítio novo (OLD_TABS), por isso links guardados continuam a servir.
 --------------------------------------------------------- */
-export default function BookingModule({ brand, onBack, session }) {
+const BOOKING_TABS = [
+  ["agenda", "Agenda"],
+  ["marcacoes", "Marcações"],
+  ["packs", "Packs e indicações"],
+  ["configurar", "Configurar"],
+];
+const OLD_TABS = { list: ["marcacoes"], team: ["configurar", "profissionais"], app: ["packs"], settings: ["configurar", "lembretes"] };
+
+function useSetupState(brandId) {
+  return useQuery({
+    queryKey: ["booking_setup", brandId],
+    queryFn: async () => {
+      const [rules, brandRow, stripe] = await Promise.all([
+        supabase.from("booking_availability").select("staff_id").eq("brand_id", brandId),
+        supabase.from("brands").select("client_app_enabled").eq("id", brandId).maybeSingle(),
+        supabase.from("brand_stripe_accounts").select("account_name").eq("brand_id", brandId).maybeSingle(),
+      ]);
+      return {
+        staffWithHours: new Set((rules.data || []).map((r) => r.staff_id)),
+        clientApp: !!brandRow.data?.client_app_enabled,
+        stripe: !!stripe.data,
+      };
+    },
+  });
+}
+
+function BookingLinkBox({ brand }) {
   const slugQuery = useBookingSlug(brand.id);
   const updateSlug = useUpdateBookingSlug(brand.id);
   const [slugInput, setSlugInput] = useState("");
   const [copied, setCopied] = useState(false);
-  const [selectedStaffId, setSelectedStaffId] = useState(null);
-  const [tab, setTab] = useUrlState("aba", "agenda");
-  const [contactFor, setContactFor] = useState(null);
-  const servicesQuery = useServices(brand.id);
-  const staffQuery = useStaff(brand.id);
-
   const slug = slugQuery.data || "";
-  const effectiveSlug = slugInput || slug;
-
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(publicBookingUrl(slug));
@@ -1352,87 +1272,191 @@ export default function BookingModule({ brand, onBack, session }) {
       setTimeout(() => setCopied(false), 2000);
     } catch { /* noop */ }
   };
+  return (
+    <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 18, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <div style={{ ...sans, fontSize: 12.5, color: c.mist, flexBasis: "100%" }}>Link da página de marcação (para pôr no Instagram, no site e no WhatsApp)</div>
+      {slug ? (
+        <>
+          <span style={{ ...sans, fontSize: 14, color: c.ink, overflowWrap: "anywhere", flex: "1 1 220px" }}>{publicBookingUrl(slug)}</span>
+          <button onClick={copyLink} style={{ ...btnGhost, display: "flex", alignItems: "center", gap: 6 }}>
+            {copied ? <CheckCircle2 size={13} /> : <Link2 size={13} />} {copied ? "Copiado" : "Copiar"}
+          </button>
+          <a href={publicBookingUrl(slug)} target="_blank" rel="noreferrer" style={{ ...btnGhost, textDecoration: "none" }}>Abrir</a>
+        </>
+      ) : (
+        <>
+          <input style={{ ...inputStyle, maxWidth: 220 }} value={slugInput} onChange={(e) => setSlugInput(e.target.value.toLowerCase().replace(/\s+/g, "-"))} placeholder="nome-da-marca" />
+          <button onClick={() => slugInput && updateSlug.mutate(slugInput)} disabled={!slugInput || updateSlug.isPending} style={btnPrimary}>
+            {updateSlug.isPending ? "A guardar…" : "Ativar link"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ImportSection({ brand, staff }) {
+  const [importing, setImporting] = useState(false);
+  return (
+    <>
+      <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 20 }}>
+        <div style={{ ...serif, fontSize: 15.5, color: c.ink, marginBottom: 4 }}>Excel ou Google Sheets</div>
+        <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginBottom: 12 }}>Exporte a agenda antiga em CSV e importe aqui. As marcações passadas ficam concluídas e sem lembretes.</div>
+        <button onClick={() => setImporting(true)} style={{ ...btnGhost, padding: "6px 12px" }}><Upload size={12} /> Importar CSV</button>
+      </div>
+      <GhlImportSection brand={brand} />
+      <div style={{ ...sans, fontSize: 12.5, color: c.mist }}>Serviços e preços do Stripe importam-se no passo Serviços.</div>
+      {importing && <ImportAgendaModal brand={brand} staff={staff} onClose={() => setImporting(false)} />}
+    </>
+  );
+}
+
+export default function BookingModule({ brand, onBack, session, onOpenSub }) {
+  const [selectedStaffId, setSelectedStaffId] = useState(null);
+  const [rawTab, setTab] = useUrlState("aba", "agenda");
+  const [contactFor, setContactFor] = useState(null);
+  const servicesQuery = useServices(brand.id);
+  const staffQuery = useStaff(brand.id);
+  const slugQuery = useBookingSlug(brand.id);
+  const remindersQuery = useReminderSettings(brand.id);
+  const paymentQuery = usePaymentSettings(brand.id);
+  const setupQuery = useSetupState(brand.id);
+
+  // Endereços antigos (?aba=list|team|app|settings) abrem no sítio novo.
+  const [legacyStep] = useState(() => OLD_TABS[getParam("aba")]?.[1] || "");
+  useEffect(() => {
+    if (OLD_TABS[rawTab]) setTab(OLD_TABS[rawTab][0]);
+  }, [rawTab, setTab]);
+  const tab = OLD_TABS[rawTab]?.[0] || (BOOKING_TABS.some(([k]) => k === rawTab) ? rawTab : "agenda");
+
+  const services = (servicesQuery.data || []).filter((s) => s.status !== "archived");
+  const staff = (staffQuery.data || []).filter((s) => s.status !== "archived");
+  const setup = setupQuery.data;
+  const noHours = setup ? staff.filter((s) => !setup.staffWithHours.has(s.id)) : [];
+  const reminders = (remindersQuery.data || []).filter((r) => r.enabled);
+  const payments = paymentQuery.data;
+
+  const openContact = (ct) => {
+    if (onOpenSub) { onOpenSub("crm"); setParams({ contacto: ct.id }); }
+    else setContactFor(ct);
+  };
+  const openInAgenda = (id) => { setParams({ marcacao: id }); setTab("agenda"); };
+  const newFromList = () => { setParams({ marcacao: "nova" }); setTab("agenda"); };
+  const putHours = (id) => {
+    setSelectedStaffId(id);
+    setTimeout(() => document.getElementById("horario-semanal")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+
+  const steps = [
+    {
+      key: "servicos", title: "Serviços",
+      state: services.length ? "done" : "todo",
+      summary: services.length ? `${services.length} ${services.length === 1 ? "serviço" : "serviços"}, por categoria` : "Ainda sem serviços: sem eles ninguém consegue marcar.",
+      content: (
+        <>
+          <ServicesSection brand={brand} />
+          <div style={{ ...sans, fontSize: 12.5, color: c.mist }}>Cuidados recomendados e serviços sugeridos editam-se dentro de cada serviço.</div>
+          <UpsellLibrarySection brand={brand} services={servicesQuery.data || []} />
+        </>
+      ),
+    },
+    {
+      key: "profissionais", title: "Profissionais e horários",
+      state: staff.length && !noHours.length ? "done" : "todo",
+      summary: !staff.length ? "Junte quem atende (pode ser só uma pessoa)." : noHours.length ? `${noHours.map((s) => s.name).join(", ")} ainda sem horário.` : `${staff.length} ${staff.length === 1 ? "profissional" : "profissionais"} com horário`,
+      content: (
+        <>
+          {noHours.map((s) => (
+            <div key={s.id} style={{ ...sans, fontSize: 14, color: c.ink, border: `1px solid ${c.amber}`, background: `color-mix(in srgb, ${c.amber} 10%, transparent)`, borderRadius: 3, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ flex: "1 1 220px" }}>{s.name} ainda não tem horário: ninguém consegue marcar com {s.name.split(" ")[0]}.</span>
+              <button type="button" onClick={() => putHours(s.id)} style={{ ...btnGhost, padding: "5px 12px", minHeight: 0 }}>Pôr horário</button>
+            </div>
+          ))}
+          <StaffSection brand={brand} selectedStaffId={selectedStaffId} onSelectStaff={setSelectedStaffId} />
+          <div id="horario-semanal" style={{ display: "flex", flexDirection: "column", gap: 14, scrollMarginTop: 16 }}>
+            <AvailabilitySection brand={brand} staffId={selectedStaffId} onSelectStaff={setSelectedStaffId} />
+          </div>
+          <div style={{ ...sans, fontSize: 12.5, color: c.mist }}>A ligação à Google Agenda de cada profissional está em Editar (lápis ao lado do nome).</div>
+        </>
+      ),
+    },
+    {
+      key: "pagina", title: "Página de marcação",
+      state: slugQuery.data ? "done" : "todo",
+      summary: slugQuery.data ? "Link ativo, com o aspeto da marca" : "Escolha o endereço da página.",
+      content: (
+        <>
+          <BookingLinkBox brand={brand} />
+          <AppearanceSection brand={brand} />
+        </>
+      ),
+    },
+    {
+      key: "lembretes", title: "Lembretes",
+      state: reminders.length ? "done" : "todo",
+      summary: reminders.length ? `${reminders.length} de ${REMINDER_TYPES.length} ligados` : "Nenhum lembrete ligado: mais faltas.",
+      content: <RemindersSection brand={brand} />,
+    },
+    {
+      key: "pagamentos", title: "Pagamentos e sinal",
+      state: payments?.enabled ? "done" : "optional",
+      summary: payments?.enabled ? `Sinal de ${payments.percentage}%${setup?.stripe ? ", Stripe da marca ligado" : ", pelo Stripe da agência"}` : "Pedir sinal ao marcar diminui as faltas.",
+      content: (
+        <>
+          <PaymentSettingsSection brand={brand} />
+          <StripeAccountSection brand={brand} />
+        </>
+      ),
+    },
+    {
+      key: "app", title: "App das clientes",
+      state: setup?.clientApp ? "done" : "optional",
+      summary: setup?.clientApp ? "Ligada: as clientes marcam, veem os packs e indicam amigas" : "App própria da marca, para instalar no telemóvel.",
+      content: <ClientAppSection brand={brand} slug={slugQuery.data || ""} />,
+    },
+    {
+      key: "importar", title: "Importar agenda",
+      state: "optional",
+      summary: "Excel ou Google Sheets, GoHighLevel.",
+      content: <ImportSection brand={brand} staff={staff} />,
+    },
+  ];
+  const ready = readyCount(steps);
+  const loaded = servicesQuery.isSuccess && staffQuery.isSuccess && setupQuery.isSuccess && remindersQuery.isSuccess;
 
   return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <button onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 20 }}>
+    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1180 }}>
+      <button onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 16 }}>
         <ArrowLeft size={14} /> Voltar à marca
       </button>
 
-      <Eyebrow>Agendamento</Eyebrow>
-      <h1 style={{ ...display, fontSize: 24, color: c.ink, margin: "0 0 16px" }}>Marcações</h1>
+      <h1 style={{ ...display, fontSize: 24, color: c.ink, margin: "0 0 14px" }}>Agendamento</h1>
 
-      <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 18, marginBottom: 24, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <div style={{ ...sans, fontSize: 12.5, color: c.mist, flexShrink: 0 }}>Página pública de marcação</div>
-        {slug ? (
-          <button onClick={copyLink} style={{ ...btnGhost, display: "flex", alignItems: "center", gap: 6 }}>
-            {copied ? <CheckCircle2 size={13} /> : <Link2 size={13} />} {copied ? "Copiado!" : publicBookingUrl(slug)}
-          </button>
-        ) : (
-          <>
-            <input style={{ ...inputStyle, maxWidth: 220 }} value={slugInput} onChange={(e) => setSlugInput(e.target.value.toLowerCase().replace(/\s+/g, "-"))} placeholder="nome-da-marca" />
-            <button onClick={() => effectiveSlug && updateSlug.mutate(effectiveSlug)} disabled={!effectiveSlug || updateSlug.isPending} style={btnPrimary}>
-              {updateSlug.isPending ? "A guardar…" : "Ativar link"}
-            </button>
-          </>
-        )}
-      </div>
-
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 20 }}>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 18, paddingBottom: 2 }}>
         {BOOKING_TABS.map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            style={{ ...sans, fontSize: 14, fontWeight: 700, borderRadius: 999, padding: "8px 16px", cursor: "pointer", border: "none", background: tab === key ? c.boss : c.folha, color: tab === key ? c.onBoss : c.ink }}
+            style={{ ...sans, fontSize: 14, fontWeight: 700, borderRadius: 999, padding: "8px 16px", cursor: "pointer", border: "none", background: tab === key ? c.boss : c.folha, color: tab === key ? c.onBoss : c.ink, whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 8 }}
           >
             {label}
+            {key === "configurar" && loaded && ready < steps.length && (
+              <span style={{ fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: "1px 8px", background: tab === key ? c.onBoss : c.amberSolid, color: tab === key ? c.bossText : c.onBoss }}>{ready} de {steps.length}</span>
+            )}
           </button>
         ))}
       </div>
 
-      {tab === "agenda" && <AgendaCalendar brand={brand} session={session} onOpenContact={setContactFor} />}
-
-      <div style={{ display: tab === "agenda" ? "none" : "flex", flexDirection: "column", gap: 20, maxWidth: 680 }}>
-        {tab === "list" && <AppointmentsSection brand={brand} staff={staffQuery.data || []} />}
-        {tab === "list" && <div id="ghl-import" style={{ scrollMarginTop: 16 }}><GhlImportSection brand={brand} /></div>}
-        {tab === "team" && (
-          <>
-            <StaffSection brand={brand} selectedStaffId={selectedStaffId} onSelectStaff={setSelectedStaffId} />
-            <AvailabilitySection brand={brand} staffId={selectedStaffId} onSelectStaff={setSelectedStaffId} />
-            <ServicesSection brand={brand} />
-            <UpsellLibrarySection brand={brand} services={servicesQuery.data || []} />
-          </>
-        )}
-        {tab === "app" && (
-          <>
-            <ClientAppSection brand={brand} slug={slug} />
-            <ReferralSection brand={brand} />
-            <PacksSection brand={brand} services={servicesQuery.data || []} />
-            <PaymentSettingsSection brand={brand} />
-            <StripeAccountSection brand={brand} />
-          </>
-        )}
-        {tab === "settings" && (
-          <>
-            <RemindersSection brand={brand} />
-            <AppearanceSection brand={brand} />
-          </>
-        )}
-      </div>
+      {tab === "agenda" && <AgendaCalendar brand={brand} session={session} onOpenContact={openContact} />}
+      {tab === "marcacoes" && <MarcacoesView brand={brand} onOpenInAgenda={openInAgenda} onNew={newFromList} />}
+      {tab === "packs" && <PacksView brand={brand} services={servicesQuery.data || []} />}
+      {tab === "configurar" && <SetupSteps steps={steps} defaultOpen={legacyStep || (loaded ? steps.find((s) => s.state === "todo")?.key : "")} />}
 
       {contactFor && <ContactHistoryModal brand={brand} contactId={contactFor.id} contactName={contactFor.name} onClose={() => setContactFor(null)} />}
     </div>
   );
 }
-
-const BOOKING_TABS = [
-  ["agenda", "Agenda"],
-  ["list", "Lista e importação"],
-  ["team", "Profissionais, horários e serviços"],
-  ["app", "App, packs e pagamentos"],
-  ["settings", "Lembretes e aparência"],
-];
 
 /* ---------------------------------------------------------
    PÁGINA PÚBLICA — /agendar/:slug

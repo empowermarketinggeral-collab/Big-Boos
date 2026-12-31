@@ -13,6 +13,9 @@
 // Stripe como ficou o checkout. Pago (o webhook falhou) → confirma e envia
 // a confirmação. Multibanco à espera de pagamento → mantém até a hora da
 // marcação. Só cancela o que de facto não foi pago.
+//
+// Visitas com várias partes (migração 122, visit_id): só a primeira parte
+// (visit_lead) envia mensagens; as outras são marcadas como tratadas.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -154,6 +157,8 @@ async function notify(admin, appt, setting, defaultText, templateOverride) {
 // ligado, ou a API do fornecedor a recusar). Isola cada marcação para
 // uma falha não travar o resto do lote neste ciclo do cron.
 async function notifySafe(admin, appt, setting, defaultText, templateOverride) {
+  // Visita com várias partes (migração 122): só a primeira parte avisa.
+  if (appt.visit_lead === false) return;
   try {
     await notify(admin, appt, setting, defaultText, templateOverride);
   } catch (err) {
@@ -261,15 +266,18 @@ Deno.serve(async () => {
           // Número desta visita = concluídas antes dela + 1.
           let visit = null;
           if (appt.contact_id) {
+            // Partes seguintes de uma visita não contam como visitas novas.
             const { count } = await admin
               .from("booking_appointments").select("id", { count: "exact", head: true })
               .eq("brand_id", appt.brand_id).eq("contact_id", appt.contact_id).eq("status", "completed")
+              .neq("visit_lead", false)
               .lt("starts_at", appt.starts_at);
             visit = (count || 0) + 1;
           }
           send = visit != null && milestones.includes(visit);
           override = send ? setting.visit_messages?.[String(visit)] || null : null;
         }
+        if (appt.visit_lead === false) send = false;
         if (send) {
           const reviewLine = setting.review_link ? ` Se gostou, avalie-nos aqui: ${setting.review_link}` : "";
           await notifySafe(admin, appt, setting, (v) => `Obrigado pela sua visita, ${v.primeiro_nome || v.nome}!${reviewLine}`, override);
