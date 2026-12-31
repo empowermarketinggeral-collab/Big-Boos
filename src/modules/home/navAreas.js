@@ -1,0 +1,52 @@
+/* ---------------------------------------------------------
+   MENU DA MARCA: 8 áreas em vez de 22 módulos.
+   Cada área junta módulos que já existem. O URL continua a guardar
+   o módulo (?m=<módulo>), por isso os links antigos abrem como antes.
+--------------------------------------------------------- */
+
+export const BRAND_AREAS = [
+  { key: "inicio", label: "Início", modules: [] },
+  { key: "crm", label: "CRM", modules: [{ key: "crm", label: "Contactos e negócios" }, { key: "formularios", label: "Formulários e leads" }] },
+  { key: "automacoes", label: "Automações", modules: [{ key: "automacoes", label: "Automações" }] },
+  {
+    key: "comunicacao", label: "Comunicação",
+    modules: [{ key: "inbox", label: "Todas as conversas" }, { key: "whatsapp", label: "WhatsApp" }, { key: "email", label: "Email" }, { key: "sms", label: "SMS" }],
+  },
+  { key: "agendamento", label: "Agendamento", modules: [{ key: "agendamento", label: "Agendamento" }] },
+  {
+    key: "conteudo", label: "Conteúdo",
+    modules: [{ key: "conteudos", label: "Publicações" }, { key: "stories", label: "Stories" }, { key: "roteiros", label: "Roteiros" }, { key: "aniversarios", label: "Aniversários" }],
+  },
+  {
+    key: "marca", label: "Marca e Estratégia",
+    modules: [{ key: "plano", label: "Estratégia" }, { key: "brand-book", label: "Identidade" }, { key: "criativos", label: "Criativos" }, { key: "dashboards", label: "Resultados" }],
+  },
+  { key: "faturacao", label: "Contrato e faturação", modules: [{ key: "contratos", label: "Contrato" }, { key: "billing", label: "Faturação" }] },
+];
+
+// Módulos que saíram do menu mas cujos links ainda abrem.
+const LEGACY_AREA = { social: "conteudo", "cronograma-conteudos": "conteudo" };
+
+// Sem escolha feita em "O que este cliente vê", a cliente não vê CRM nem Automações.
+const CLIENT_DEFAULT_HIDDEN = new Set(["crm", "formularios", "automacoes"]);
+
+export const CLIENT_ROLES = ["aprovador_marca", "agencia_aprovador"];
+
+export function areaOfModule(moduleKey) {
+  if (!moduleKey) return "inicio";
+  if (LEGACY_AREA[moduleKey]) return LEGACY_AREA[moduleKey];
+  return BRAND_AREAS.find((a) => a.modules.some((m) => m.key === moduleKey))?.key || "inicio";
+}
+
+// Módulos que esta pessoa vê nesta marca. A equipa vê sempre tudo.
+export function moduleVisible(moduleKey, brand, role) {
+  if (!CLIENT_ROLES.includes(role)) return true;
+  const enabled = brand?.enabledModules || [];
+  if (enabled.length) return enabled.includes(moduleKey);
+  return !CLIENT_DEFAULT_HIDDEN.has(moduleKey);
+}
+
+export function visibleAreas(brand, role) {
+  return BRAND_AREAS.map((a) => ({ ...a, modules: a.modules.filter((m) => moduleVisible(m.key, brand, role)) }))
+    .filter((a) => a.key === "inicio" || a.modules.length > 0);
+}

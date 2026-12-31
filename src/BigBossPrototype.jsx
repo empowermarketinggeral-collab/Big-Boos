@@ -8,7 +8,8 @@ import {
   Clock, ChevronRight, ChevronLeft, BookMarked, ClipboardList, Layers, Video,
   Link2, Calculator, Sparkles, Eye, Zap, Target, TrendingUp,
   Trash2, Pencil, ChevronUp, ChevronDown, Image as ImageIcon,
-  Instagram, Facebook, Youtube, MessageCircle, Music2, Palette, Cake, Handshake, Kanban, Mail, MessageSquare, Inbox, CreditCard, FileSignature, LogOut
+  Instagram, Facebook, Youtube, MessageCircle, Music2, Palette, Cake, Handshake, Kanban, Mail, MessageSquare, Inbox, CreditCard, FileSignature, LogOut,
+  Home
 } from "lucide-react";
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -36,6 +37,11 @@ import PushToggle from "./shared/PushToggle.jsx";
 import BrandLogo from "./design/BrandLogo.jsx";
 import ApprovalSeal from "./design/ApprovalSeal.jsx";
 import { setParams, useUrlState } from "./shared/urlState.js";
+import { TeamModule, SetPasswordScreen } from "./modules/team/TeamModule.jsx";
+import BrandHome from "./modules/home/BrandHome.jsx";
+import AgencyToday from "./modules/home/AgencyToday.jsx";
+import { BrandRuler, AreaTabs, MobileBar, AREA_ICONS, openArea, useAreaBadges } from "./modules/home/BrandNav.jsx";
+import { BRAND_AREAS, visibleAreas, areaOfModule, moduleVisible, CLIENT_ROLES } from "./modules/home/navAreas.js";
 import { c, sans, serif, StatusDot, Eyebrow, ChartCard, CAN_MANAGE_ROLES, Modal, btnPrimary, btnGhost, display } from "./shared/theme.jsx";
 
 /* ---------------------------------------------------------
@@ -69,7 +75,8 @@ const STRINGS = {
   "login.enterEmail": { pt: "Introduz o teu email.", en: "Enter your email." },
   "login.invalidCredentials": { pt: "Email ou password incorretos.", en: "Incorrect email or password." },
   "login.emailNotConfirmed": { pt: "Confirma o teu email antes de entrares.", en: "Confirm your email before logging in." },
-  "nav.painel": { pt: "Painel Global", en: "Global Dashboard" },
+  "nav.painel": { pt: "Hoje", en: "Today" },
+  "nav.clientes-novos": { pt: "Clientes novos", en: "New clients" },
   "nav.marcas": { pt: "Marcas", en: "Brands" },
   "nav.reunioes": { pt: "Reuniões", en: "Meetings" },
   "nav.propostas": { pt: "Propostas", en: "Proposals" },
@@ -78,9 +85,9 @@ const STRINGS = {
   "nav.link": { pt: "Link na Bio", en: "Link in Bio" },
   "nav.precificacao": { pt: "Calculadora", en: "Calculator" },
   "nav.centro": { pt: "Centro de Comando", en: "Command Center" },
-  "nav.conhecimento": { pt: "Base de Conhecimento", en: "Knowledge Base" },
-  "nav.equipa": { pt: "Equipa", en: "Team" },
-  "nav.definicoes": { pt: "Definições", en: "Settings" },
+  "nav.conhecimento": { pt: "Base de conhecimento", en: "Knowledge base" },
+  "nav.equipa": { pt: "Equipa e acessos", en: "Team and access" },
+  "nav.definicoes": { pt: "Definições e faturação", en: "Settings and billing" },
   "role.admin_geral": { pt: "Admin Geral", en: "General Admin" },
   "role.membro": { pt: "Membro Biamelo", en: "Biamelo Member" },
   "role.aprovador_marca": { pt: "Cliente (Aprovador de Marca)", en: "Client (Brand Approver)" },
@@ -290,7 +297,22 @@ const FONTS = `
   background: var(--bb-regua-marca); border-radius: 0 2px 2px 0;
 }
 
-.bb-sidebar-toggle, .bb-sidebar-backdrop { display: none; }
+/* CRM: lista de contactos (colunas que saem quando a folha é estreita) */
+.bb-crm-list { container-type: inline-size; }
+.bb-crm-row {
+  display: grid; align-items: center; gap: 12px; padding: 10px 14px; min-height: 56px;
+  grid-template-columns: 20px minmax(180px, 1.6fr) minmax(120px, 1.2fr) 120px 150px 96px;
+}
+.bb-crm-head { min-height: 40px; }
+@container (max-width: 860px) {
+  .bb-crm-row { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) 120px; }
+  .bb-crm-row > .bb-crm-col ~ .bb-crm-col { display: none !important; }
+}
+@container (max-width: 560px) {
+  .bb-crm-row { grid-template-columns: 20px minmax(0, 1fr); }
+  .bb-crm-row > .bb-crm-col, .bb-crm-row > .bb-crm-tags { display: none !important; }
+}
+.bb-sidebar-toggle, .bb-sidebar-backdrop, .bb-mobilebar { display: none; }
 
 @media (max-width: 860px) {
   .bb-app { flex-direction: column; }
@@ -318,6 +340,15 @@ const FONTS = `
   .bb-sidebar-toggle.bb-open { left: 264px; }
 
   .bb-page { padding: 16px 16px 90px !important; max-width: 100% !important; }
+  .bb-area-tabs { padding: 12px 16px 0 !important; }
+
+  /* no telemóvel o menu é a barra em baixo (com "Mais"); a régua lateral sai */
+  .bb-sidebar, .bb-sidebar-toggle, .bb-sidebar-backdrop { display: none !important; }
+  .bb-mobilebar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    background: var(--bb-folha); border-top: 1px solid var(--bb-linha);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
   .bb-topbar { padding: 12px 16px 0 !important; }
 
   :root {
@@ -2222,142 +2253,43 @@ function useDeleteProduct() {
   });
 }
 
-/* ---------------------------------------------------------
-   EQUIPA — ligação ao Supabase (tabela profiles)
-   Não é possível criar contas de login a partir do browser (isso
-   exige a chave de administração do Supabase, que nunca deve andar
-   no frontend) — por isso "convidar" mostra os passos manuais em
-   vez de fingir criar a conta.
---------------------------------------------------------- */
-function computeMemberScope(row) {
-  if (row.role === "admin_geral") return { type: "full" };
-  if (row.agencies?.name) return { type: "agency", name: row.agencies.name };
-  if (row.brand_ids && row.brand_ids.length) return { type: "brands", count: row.brand_ids.length };
-  return { type: "none" };
-}
+/* EQUIPA: a página Equipa e acessos está em src/modules/team/TeamModule.jsx
+   (convites pela função team-invite, migração 120). */
 
-function mapMemberRow(row) {
-  const roleInfo = ROLES.find((r) => r.key === row.role);
-  return {
-    id: row.id,
-    name: row.name || row.email || "",
-    email: row.email,
-    role: roleInfo ? roleInfo.label : row.role,
-    roleKey: row.role,
-    scope: computeMemberScope(row),
-    initial: (row.name || row.email || "?").charAt(0).toUpperCase(),
-  };
-}
+// Módulos de cada marca, agrupados nas 8 áreas: src/modules/home/navAreas.js
+const ALL_MODULE_KEYS = BRAND_AREAS.flatMap((a) => a.modules.map((m) => m.key));
 
-function useTeamMembers(enabled) {
-  return useQuery({
-    queryKey: ["team_members"],
-    enabled,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, name, email, role, agency_id, brand_ids, agencies(name)")
-        .order("name");
-      if (error) throw error;
-      return data.map(mapMemberRow);
-    },
-  });
-}
-
-function useRenameMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, name }) => {
-      const { error } = await supabase.from("profiles").update({ name }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["team_members"] }),
-  });
-}
-
-function useRemoveMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id) => {
-      const { error } = await supabase.from("profiles").delete().eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["team_members"] }),
-  });
-}
-
-// Agrupados por categoria em vez de uma grelha única — ficava demasiado
-// grande com tantos módulos juntos. A visibilidade por cliente
-// (brand.enabled_modules) filtra dentro de cada grupo, nunca a equipa.
-const MODULE_GROUPS = [
-  {
-    key: "conteudo",
-    label: "Conteúdo",
-    modules: [
-      { key: "conteudos", label: "Conteúdos", sub: "Aprovação, calendário e planeamento", icon: FileText },
-      { key: "stories", label: "Cronograma de Stories", sub: "Planeamento semanal", icon: Video },
-      { key: "roteiros", label: "Roteiros", sub: "Roteiros de vídeo", icon: ClipboardList },
-      { key: "aniversarios", label: "Aniversários", sub: "Lembretes e lista anual", icon: Cake },
-    ],
-  },
-  {
-    key: "comunicacao",
-    label: "Comunicação",
-    modules: [
-      { key: "inbox", label: "Inbox Unificado", sub: "Todas as conversas, num só sítio", icon: Inbox },
-      { key: "whatsapp", label: "WhatsApp", sub: "Inbox e conversas", icon: MessageCircle },
-      { key: "email", label: "Email", sub: "Campanhas por email", icon: Mail },
-      { key: "sms", label: "SMS", sub: "Envios via Twilio", icon: MessageSquare },
-    ],
-  },
-  {
-    key: "vendas",
-    label: "Vendas & Automação",
-    modules: [
-      { key: "crm", label: "CRM", sub: "Contactos, pipeline e negócios", icon: Kanban },
-      { key: "automacoes", label: "Automações", sub: "Fluxos automáticos", icon: Zap },
-      { key: "formularios", label: "Formulários", sub: "Captação de leads", icon: FileText },
-      { key: "agendamento", label: "Agendamento", sub: "Serviços e marcações", icon: Calendar },
-    ],
-  },
-  {
-    key: "marca",
-    label: "Marca & Estratégia",
-    modules: [
-      { key: "brand-book", label: "Brand Book", sub: "Identidade visual e diretrizes", icon: BookOpen },
-      { key: "criativos", label: "Criativos", sub: "Opções de design e aprovações", icon: Palette },
-      { key: "plano", label: "Mapa de Crescimento", sub: "Diagnóstico, prioridades e tarefas", icon: Layers },
-      { key: "dashboards", label: "Dashboards", sub: "Performance da marca", icon: BarChart3 },
-      { key: "billing", label: "Faturação", sub: "Subscrição e faturas de serviços", icon: CreditCard },
-      { key: "contratos", label: "Contratos", sub: "PDFs e contratos assinados", icon: FileSignature },
-    ],
-  },
-];
-const ALL_MODULE_KEYS = MODULE_GROUPS.flatMap((g) => g.modules.map((m) => m.key));
-
+// Menu da agência (plano de simplificação): 6 entradas. As secções antigas
+// continuam a abrir pelo URL e ficam dentro da entrada nova (NAV_PARENT).
 const NAV = [
-  { key: "painel", label: "Painel Global", icon: LayoutGrid },
+  { key: "painel", label: "Hoje", icon: Home },
   { key: "marcas", label: "Marcas", icon: Briefcase },
-  { key: "reunioes", label: "Reuniões", icon: Handshake },
-  { key: "propostas", label: "Propostas", icon: FileText },
-  { key: "contratos", label: "Contratos", icon: FileSignature },
-  { key: "link", label: "Link na Bio", icon: Link2 },
-  { key: "precificacao", label: "Calculadora", icon: Calculator },
-  { key: "centro", label: "Centro de Comando", icon: Calendar },
-  { key: "conhecimento", label: "Base de Conhecimento", icon: BookMarked },
-  { key: "equipa", label: "Equipa", icon: Users },
-  { key: "agencia-billing", label: "Faturação", icon: CreditCard },
-  { key: "definicoes", label: "Definições", icon: Settings },
+  { key: "clientes-novos", label: "Clientes novos", icon: Handshake },
+  { key: "equipa", label: "Equipa e acessos", icon: Users },
+  { key: "conhecimento", label: "Base de conhecimento", icon: BookMarked },
+  { key: "definicoes", label: "Definições e faturação", icon: Settings },
 ];
+// secção antiga → entrada do menu onde agora vive
+const NAV_PARENT = {
+  centro: "painel", reunioes: "clientes-novos", propostas: "clientes-novos", contratos: "clientes-novos",
+  precificacao: "clientes-novos", link: "marcas", "agencia-billing": "definicoes",
+};
+// Separadores de "Clientes novos" e de "Definições e faturação" (cada um é uma secção antiga).
+const SECTION_TABS = {
+  "clientes-novos": [
+    { key: "reunioes", label: "Reuniões" }, { key: "propostas", label: "Propostas" },
+    { key: "contratos", label: "Contratos" }, { key: "precificacao", label: "Serviços e preços" },
+  ],
+  definicoes: [{ key: "definicoes", label: "Definições" }, { key: "agencia-billing", label: "Faturação da agência" }],
+};
 
-// O que cada perfil pode ver na navegação principal. "all" = acesso total.
-// Perfis de cliente (aprovador) só veem a marca deles e a base de conhecimento —
-// nunca a lista de agências, equipa interna, propostas ou ferramentas de gestão.
+// O que cada perfil pode ver. "all" = acesso total. Os perfis de cliente só
+// veem as marcas deles e a base de conhecimento.
 const NAV_ACCESS = {
   admin_geral: "all",
-  membro: ["painel", "marcas", "reunioes", "propostas", "contratos", "link", "precificacao", "centro", "conhecimento", "equipa"],
-  agencia_admin: ["painel", "marcas", "reunioes", "propostas", "contratos", "link", "precificacao", "centro", "conhecimento", "equipa", "agencia-billing", "definicoes"],
-  agencia_membro: ["painel", "marcas", "reunioes", "propostas", "contratos", "link", "precificacao", "centro", "conhecimento"],
+  membro: ["painel", "marcas", "clientes-novos", "conhecimento", "centro", "reunioes", "propostas", "contratos", "link", "precificacao"],
+  agencia_admin: ["painel", "marcas", "clientes-novos", "equipa", "conhecimento", "definicoes", "centro", "reunioes", "propostas", "contratos", "link", "precificacao", "agencia-billing"],
+  agencia_membro: ["painel", "marcas", "clientes-novos", "conhecimento", "centro", "reunioes", "propostas", "contratos", "link", "precificacao"],
   aprovador_marca: ["painel", "marcas", "conhecimento"],
   agencia_aprovador: ["painel", "marcas", "conhecimento"],
 };
@@ -2370,7 +2302,7 @@ function visibleNav(role) {
 /* ---------------------------------------------------------
    COMPONENTES BASE
 --------------------------------------------------------- */
-function Sidebar({ active, onNavigate, session, roleInfo, onLogout }) {
+function Sidebar({ active, onNavigate, session, roleInfo, onLogout, brandNav }) {
   const { t } = useT();
   // No telemóvel o menu é uma gaveta lateral: começa recolhida e abre com a seta.
   const [open, setOpen] = useState(false);
@@ -2406,14 +2338,14 @@ function Sidebar({ active, onNavigate, session, roleInfo, onLogout }) {
         />
       </div>
       <nav className="bb-sidebar-nav" aria-label="Principal" style={{ flex: 1, padding: "8px 12px", overflowY: "auto" }}>
-        {visibleNav(session.role).map((item) => {
+        {brandNav ? <BrandRuler {...brandNav} session={session} onNavigate={onNavigate} /> : visibleNav(session.role).map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.key}
               className="bb-nav-item"
               onClick={() => { onNavigate(item.key); setOpen(false); }}
-              aria-current={active === item.key ? "page" : undefined}
+              aria-current={(NAV_PARENT[active] || active) === item.key ? "page" : undefined}
             >
               <Icon size={17} strokeWidth={1.8} />
               {t(`nav.${item.key}`, item.label)}
@@ -2606,118 +2538,79 @@ function TopBar({ onLogout, session }) {
   );
 }
 
-/* ---------------------------------------------------------
-   PAINEL GLOBAL
---------------------------------------------------------- */
-function PainelGlobal({ brands, onOpenBrand, onNavigate, session }) {
-  const { t } = useT();
-  const notificationsQuery = useNotifications(session, true);
-  const stats = [
-    { label: t("painel.activeBrands"), value: String(brands.length) },
-    { label: t("painel.tasksToday"), value: "5" },
-    { label: t("painel.unreadNotifications"), value: String((notificationsQuery.data || []).length) },
-  ];
-  const firstName = (session.name || session.email || "").split(" ")[0] || "";
-  const hour = new Date().getHours();
-  const greetingKey = hour < 12 ? "painel.greetingMorning" : hour < 19 ? "painel.greetingAfternoon" : "painel.greetingEvening";
-  const greeting = t(greetingKey).replace("{name}", firstName);
+// Separadores de uma entrada do menu da agência que junta secções antigas.
+function SectionTabs({ parent, active, onNavigate, allowed }) {
+  const tabs = (SECTION_TABS[parent] || []).filter((tab) => allowed(tab.key));
+  if (tabs.length < 2) return null;
   return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <Eyebrow>{t("painel.eyebrow")}</Eyebrow>
-      <h1 style={{ ...display, fontSize: 34,  color: c.ink, margin: "0 0 32px" }}>
-        {greeting}
-      </h1>
-
-      <div style={{ display: "grid", gridTemplateColumns: "var(--bb-grid-3, repeat(3, 1fr))", gap: 14, marginBottom: 40 }}>
-        {stats.map((s) => (
-          <div
-            key={s.label}
-            style={{
-              background: c.folha,
-              border: `1px solid ${c.line}`,
-              borderRadius: 3,
-              padding: "20px 22px",
-            }}
-          >
-            <div style={{ ...display, fontSize: 30, color: c.ink, }}>{s.value}</div>
-            <div style={{ ...sans, fontSize: 14, color: c.mist, marginTop: 4 }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-        <h2 style={{ ...serif, fontSize: 19, color: c.ink, fontWeight: 500, margin: 0 }}>{t("painel.yourBrands")}</h2>
-        <button
-          onClick={() => onNavigate("marcas")}
-          style={{
-            ...sans,
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            fontSize: 14,
-            fontWeight: 600,
-            color: c.bossText,
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-          }}
-        >
-          {t("painel.viewAll")} <ChevronRight size={14} />
-        </button>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "var(--bb-grid-3, repeat(3, 1fr))", gap: 14 }}>
-        {brands.map((b) => (
-          <button
-            key={b.id}
-            onClick={() => onOpenBrand(b.id)}
-            style={{
-              textAlign: "left",
-              background: c.folha,
-              border: `1px solid ${c.line}`,
-              borderRadius: 3,
-              padding: 20,
-              cursor: "pointer",
-            }}
-          >
-            <div
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 6,
-                background: c.boss,
-                color: "#fff",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                ...serif,
-                fontSize: 16,
-                marginBottom: 14,
-              }}
-            >
-              {b.initial}
-            </div>
-            <div style={{ ...serif, fontSize: 16, color: c.ink, fontWeight: 500 }}>{b.name}</div>
-            <div style={{ ...sans, fontSize: 13.5, color: c.mist, marginTop: 4, display: "flex", alignItems: "center", gap: 6 }}>
-              <StatusDot status={b.status} /> {t(`category.${b.categoryKey}`, b.category)}
-            </div>
+    <div className="bb-area-tabs" role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "8px 40px 4px", maxWidth: 1280 }}>
+      {tabs.map((tab) => {
+        const on = tab.key === active;
+        return (
+          <button key={tab.key} type="button" role="tab" aria-selected={on} onClick={() => onNavigate(tab.key)}
+            style={{ ...sans, minHeight: 40, padding: "0 16px", borderRadius: 999, fontSize: 14.5, fontWeight: 700, cursor: "pointer",
+              border: `1px solid ${on ? c.boss : c.lineStrong}`, background: on ? c.boss : c.folha, color: on ? c.onBoss : c.ink }}>
+            {tab.label}
           </button>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
+}
+
+// Barra do telemóvel: atalhos em baixo e "Mais" com o resto do menu.
+function AppMobileBar({ nav, brandNav, session, onNavigate, onLogout }) {
+  const { t } = useT();
+  const badges = useAreaBadges(brandNav?.brand, session.role);
+  const agencyItems = visibleNav(session.role).map((item) => ({
+    key: item.key, label: t(`nav.${item.key}`, item.label), icon: item.icon,
+    active: !brandNav && (NAV_PARENT[nav] || nav) === item.key, onClick: () => onNavigate(item.key),
+  }));
+  if (!brandNav) {
+    const pick = ["painel", "marcas", "clientes-novos"];
+    const tabs = agencyItems.filter((i) => pick.includes(i.key)).map((i) => (i.key === "clientes-novos" ? { ...i, label: "Clientes" } : i));
+    return <MobileBar tabs={tabs} sheetTitle="Menu" sheet={[{ items: agencyItems }]} onLogout={onLogout} />;
+  }
+  const { brand, brands, sub, onOpenSub, onOpenBrand, onAllBrands } = brandNav;
+  const areas = visibleAreas(brand, session.role);
+  const current = areaOfModule(sub);
+  const isClient = CLIENT_ROLES.includes(session.role);
+  const areaItem = (a, label) => ({
+    key: a.key, label: label || a.label, icon: AREA_ICONS[a.key], badge: badges[a.key], active: current === a.key, onClick: () => openArea(a, onOpenSub),
+  });
+  const short = { inicio: "Início", comunicacao: "Conversas", agendamento: "Agenda", conteudo: "Conteúdo" };
+  const tabs = areas.filter((a) => short[a.key]).map((a) => areaItem(a, short[a.key]));
+  const sheet = [{ items: areas.map((a) => areaItem(a)) }];
+  if (brands.length > 1) {
+    sheet.push({
+      title: "Trocar de marca",
+      items: brands.filter((b) => b.id !== brand.id).map((b) => ({ key: b.id, label: b.name, initial: b.initial, onClick: () => onOpenBrand(b.id) })),
+    });
+  }
+  if (!isClient || brands.length > 1) {
+    sheet.push({ title: "Agência", items: [{ key: "todas", label: "Todas as marcas", icon: Briefcase, onClick: onAllBrands }, ...agencyItems.filter((i) => i.key !== "marcas")] });
+  } else {
+    sheet.push({ title: "Mais", items: agencyItems.filter((i) => i.key === "conhecimento") });
+  }
+  return <MobileBar tabs={tabs} sheetTitle={brand.name} sheet={sheet} onLogout={onLogout} />;
 }
 
 /* ---------------------------------------------------------
    LISTA DE MARCAS
 --------------------------------------------------------- */
-function MarcasList({ brands, onOpenBrand, onAddBrand, addBrandError, addingBrand, canManage }) {
+function MarcasList({ brands, onOpenBrand, onAddBrand, addBrandError, addingBrand, canManage, onOpenLinks }) {
   const { t } = useT();
   return (
     <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
       <Eyebrow>{t("marcas.eyebrow")}</Eyebrow>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 28 }}>
-        <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: 0 }}>{t("marcas.allBrands")}</h1>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 28 }}>
+        <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: 0, flex: "1 1 200px" }}>{t("marcas.allBrands")}</h1>
+        {/* Link na bio: passa para dentro de cada marca na parte de Formulários e leads. */}
+        {onOpenLinks && (
+          <button type="button" onClick={onOpenLinks} style={btnGhost}>
+            <Link2 size={14} /> Links na bio
+          </button>
+        )}
         {canManage && (
         <button
           onClick={onAddBrand}
@@ -2802,7 +2695,9 @@ function MarcasList({ brands, onOpenBrand, onAddBrand, addBrandError, addingBran
 --------------------------------------------------------- */
 function ModuleVisibilityModal({ brand, onClose }) {
   const [selected, setSelected] = useState(
-    brand.enabledModules && brand.enabledModules.length > 0 ? new Set(brand.enabledModules) : new Set(ALL_MODULE_KEYS)
+    brand.enabledModules && brand.enabledModules.length > 0
+      ? new Set(brand.enabledModules)
+      : new Set(ALL_MODULE_KEYS.filter((k) => moduleVisible(k, { enabledModules: [] }, "aprovador_marca")))
   );
   const updateEnabledModules = useUpdateEnabledModules();
   const [error, setError] = useState("");
@@ -2827,12 +2722,12 @@ function ModuleVisibilityModal({ brand, onClose }) {
   };
 
   return (
-    <Modal title="O que este cliente vê" onClose={onClose} width={480}>
+    <Modal title="O que a cliente vê" onClose={onClose} width={480}>
       <div style={{ ...sans, fontSize: 13.5, color: c.mist, marginBottom: 16, lineHeight: 1.5 }}>
-        Só afeta o que o cliente (perfil aprovador) vê ao entrar nesta marca — a equipa continua sempre a ver tudo.
+        Só muda o que a cliente vê ao entrar nesta marca. A equipa vê sempre tudo.
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 16, maxHeight: "55vh", overflowY: "auto" }}>
-        {MODULE_GROUPS.map((group) => (
+        {BRAND_AREAS.filter((a) => a.modules.length).map((group) => (
           <div key={group.key}>
             <div style={{ ...sans, fontSize: 12.5, fontWeight: 700, color: c.mist, marginBottom: 8 }}>
               {group.label}
@@ -2871,101 +2766,97 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
   const deleteBrand = useDeleteBrand();
   const canManage = CAN_MANAGE_ROLES.includes(session.role);
   const canDelete = session.role === "admin_geral" || session.role === "agencia_admin";
-  const isApproverRole = session.role === "aprovador_marca" || session.role === "agencia_aprovador";
   const [showVisibility, setShowVisibility] = useState(false);
-  const enabledSet = new Set(brand.enabledModules || []);
-  const visibleGroups = MODULE_GROUPS.map((group) => ({
-    ...group,
-    modules: isApproverRole && enabledSet.size > 0 ? group.modules.filter((m) => enabledSet.has(m.key)) : group.modules,
-  })).filter((group) => group.modules.length > 0);
 
   const saveBrandEdit = async () => {
     await updateBrand.mutateAsync({ id: brand.id, name: editName, categoryKey: editCategory, status: editStatus, goal: editGoal });
     setEditing(false);
   };
 
-  if (sub === "crm") {
-    return <CrmModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  // Módulo aberto: separadores da área por cima (ex.: Comunicação) e o módulo.
+  // Um módulo que esta pessoa não vê (cliente) mostra o Início.
+  let moduleEl = null;
+  if (sub && !moduleVisible(sub, brand, session.role)) moduleEl = null;
+  else if (sub === "crm") {
+    moduleEl = <CrmModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "whatsapp") {
-    return <WhatsappModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "whatsapp") {
+    moduleEl = <WhatsappModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "automacoes") {
-    return <AutomationsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "automacoes") {
+    moduleEl = <AutomationsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "formularios") {
-    return <FormsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "formularios") {
+    moduleEl = (
+      <FormsModule
+        brand={brand}
+        onBack={() => onOpenSub(null)}
+        session={session}
+        canManage={canManage}
+        linkSection={canManage ? <LinkNaBioModule session={session} brand={brand} /> : null}
+      />
+    );
   }
-  if (sub === "email") {
-    return <EmailModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "email") {
+    moduleEl = <EmailModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "social") {
-    return <SocialModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "social") {
+    moduleEl = <SocialModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "agendamento") {
-    return <BookingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "agendamento") {
+    moduleEl = <BookingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "sms") {
-    return <SmsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "sms") {
+    moduleEl = <SmsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "inbox") {
-    return <InboxModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "inbox") {
+    moduleEl = <InboxModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "billing") {
-    return <BillingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "billing") {
+    moduleEl = <BillingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "contratos") {
-    return <BrandContractsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "contratos") {
+    moduleEl = <BrandContractsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "aniversarios") {
-    return <BirthdaysModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "aniversarios") {
+    moduleEl = <BirthdaysModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "criativos") {
-    return <CreativesModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "criativos") {
+    moduleEl = <CreativesModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "conteudos") {
-    return <ConteudosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "conteudos") {
+    moduleEl = <ConteudosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "roteiros") {
-    return <RoteirosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "roteiros") {
+    moduleEl = <RoteirosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "plano") {
-    return <GrowthMapModule brand={brand} onBack={() => onOpenSub(null)} canManage={CAN_MANAGE_ROLES.includes(session.role)} />;
+  else if (sub === "plano") {
+    moduleEl = <GrowthMapModule brand={brand} onBack={() => onOpenSub(null)} canManage={CAN_MANAGE_ROLES.includes(session.role)} />;
   }
-  if (sub === "dashboards") {
-    return <DashboardsView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "dashboards") {
+    moduleEl = <DashboardsView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "brand-book") {
-    return <BrandBookView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "brand-book") {
+    moduleEl = <BrandBookView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "stories") {
-    return <StoriesView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "stories") {
+    moduleEl = <StoriesView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  if (sub === "cronograma-conteudos") {
-    return <CronogramaConteudosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "cronograma-conteudos") {
+    moduleEl = <CronogramaConteudosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  }
+  if (moduleEl) {
+    return (
+      <>
+        <AreaTabs brand={brand} session={session} sub={sub} onOpenSub={onOpenSub} />
+        {moduleEl}
+      </>
+    );
   }
   return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <button
-        onClick={onBack}
-        style={{
-          ...sans,
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          fontSize: 14,
-          color: c.mist,
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          marginBottom: 20,
-        }}
-      >
-        <ArrowLeft size={14} /> {t("brand.backToList")}
-      </button>
-
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 14, marginBottom: 28 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, flex: 1, minWidth: 0 }}>
+    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1280 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 14, marginBottom: 18 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, flex: "1 1 260px", minWidth: 0 }}>
           <div
             style={{
               width: 48,
@@ -3079,98 +2970,32 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
         </div>
       )}
 
-      {/* SIGNATURE: Objetivo em destaque */}
-      <div
-        style={{
-          background: c.bossSoft,
-          border: `1px solid ${c.line}`,
-          borderRadius: 3,
-          padding: "28px 32px",
-          marginBottom: 32,
-          position: "relative",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            bottom: 0,
-            width: 3,
-            background: c.boss,
-          }}
-        />
-        <div style={{ ...sans, fontSize: 12.5, fontWeight: 600, color: c.bossText, marginBottom: 12 }}>
-          {t("brand.goal")}
-        </div>
-        {editing ? (
-          <textarea
-            value={editGoal}
-            onChange={(e) => setEditGoal(e.target.value)}
-            rows={2}
-            style={{ ...serif, fontSize: 18, lineHeight: 1.45, color: c.ink, fontWeight: 400, maxWidth: 620, width: "100%", border: `1px solid ${c.lineStrong}`, borderRadius: 6, padding: "10px 12px", outline: "none", resize: "vertical", background: c.folha }}
-          />
-        ) : (
-          <div style={{ ...display, fontSize: 22, lineHeight: 1.45, color: c.ink,  maxWidth: 620 }}>
-            "{brand.goal}"
-          </div>
-        )}
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-        <h2 style={{ ...serif, fontSize: 17, color: c.ink, fontWeight: 500, margin: 0 }}>
-          {t("brand.explore")}
-        </h2>
-        {canManage && (
-          <button
-            onClick={() => setShowVisibility(true)}
-            style={{ ...sans, fontSize: 13.5, color: c.mist, background: "none", border: `1px solid ${c.line}`, borderRadius: 6, padding: "7px 12px", cursor: "pointer" }}
-          >
-            O que este cliente vê
-          </button>
-        )}
-      </div>
-
-      {isApproverRole && brand.enabledModules.length === 0 && (
-        <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginBottom: 16 }}>
-          Ainda não foi escolhido o que mostrar a este cliente — por agora vê tudo.
+      {(editing || brand.goal) && (
+        <div style={{ background: c.bossSoft, borderLeft: `3px solid ${c.boss}`, borderRadius: 3, padding: "14px 18px", marginBottom: 18 }}>
+          <div style={{ ...sans, fontSize: 13.5, fontWeight: 700, color: c.bossText, marginBottom: 4 }}>{t("brand.goal")}</div>
+          {editing ? (
+            <textarea
+              value={editGoal}
+              onChange={(e) => setEditGoal(e.target.value)}
+              rows={2}
+              style={{ ...serif, fontSize: 17, lineHeight: 1.45, color: c.ink, maxWidth: 620, width: "100%", border: `1px solid ${c.lineStrong}`, borderRadius: 6, padding: "10px 12px", outline: "none", resize: "vertical", background: c.folha }}
+            />
+          ) : (
+            <div style={{ ...serif, fontSize: 18, lineHeight: 1.45, color: c.ink, maxWidth: 720 }}>{brand.goal}</div>
+          )}
         </div>
       )}
 
-      {visibleGroups.map((group) => (
-        <div key={group.key} style={{ marginBottom: 28 }}>
-          <div style={{ ...sans, fontSize: 12.5, fontWeight: 700, color: c.mist, marginBottom: 10 }}>
-            {group.label}
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "var(--bb-grid-3, repeat(3, 1fr))", gap: 14 }}>
-            {group.modules.map((m) => {
-              const Icon = m.icon;
-              return (
-                <button
-                  key={m.key}
-                  onClick={() => onOpenSub(m.key)}
-                  style={{
-                    textAlign: "left",
-                    background: c.folha,
-                    border: `1px solid ${c.line}`,
-                    borderRadius: 3,
-                    padding: 20,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Icon size={19} color={c.bossText} strokeWidth={1.7} />
-                  {/* Nomes de módulos nunca traduzem — são nome de produto, não texto de interface. */}
-                  <div style={{ ...serif, fontSize: 15.5, color: c.ink, fontWeight: 500, marginTop: 14 }}>
-                    {m.label}
-                  </div>
-                  <div style={{ ...sans, fontSize: 13.5, color: c.mist, marginTop: 3 }}>{m.sub}</div>
-                </button>
-              );
-            })}
-          </div>
+      <BrandHome brand={brand} session={session} onOpen={onOpenSub} />
+
+      {canManage && (
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 22, paddingTop: 14, borderTop: `1px solid ${c.line}` }}>
+          <button onClick={() => setShowVisibility(true)} style={btnGhost}>O que a cliente vê</button>
+          <span style={{ ...sans, fontSize: 13.5, color: c.mist }}>
+            {brand.enabledModules.length ? "Escolhido à mão para esta marca." : "Por omissão: tudo menos CRM e Automações."}
+          </span>
         </div>
-      ))}
+      )}
 
       {showVisibility && <ModuleVisibilityModal brand={brand} onClose={() => setShowVisibility(false)} />}
     </div>
@@ -6437,7 +6262,8 @@ function MinhasTarefas({ session }) {
   );
 }
 
-function CentroComandoModule({ session }) {
+// Agenda e tarefas da equipa (antigo Centro de Comando), por baixo de "Hoje".
+function CentroComandoTabs({ session }) {
   const [tab, setTab] = useUrlState("aba", "geral");
   const tabs = [
     { key: "geral", label: "Calendário Geral" },
@@ -6445,12 +6271,8 @@ function CentroComandoModule({ session }) {
     { key: "tarefas", label: "Minhas Tarefas" },
   ];
   return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <Eyebrow>Centro de Comando</Eyebrow>
-      <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: "0 0 22px" }}>
-        Visão operacional
-      </h1>
-      <div style={{ display: "flex", gap: 4, background: c.folha, border: `1px solid ${c.line}`, borderRadius: 6, padding: 4, marginBottom: 24, width: "fit-content" }}>
+    <div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, background: c.folha, border: `1px solid ${c.line}`, borderRadius: 6, padding: 4, marginBottom: 24, width: "fit-content" }}>
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -7502,8 +7324,8 @@ function LinkPagePreview({ page, fullPage }) {
   );
 }
 
-function NewLinkPageForm({ session, brands, onDone }) {
-  const [ownerChoice, setOwnerChoice] = useState("agency");
+function NewLinkPageForm({ session, brands, onDone, fixedBrandId = null }) {
+  const [ownerChoice, setOwnerChoice] = useState(fixedBrandId || "agency");
   const [slug, setSlug] = useState("");
   const [error, setError] = useState("");
   const addLinkPage = useAddLinkPage();
@@ -7534,7 +7356,7 @@ function NewLinkPageForm({ session, brands, onDone }) {
   return (
     <form onSubmit={submit} style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 18, marginBottom: 16, display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <select
+        {!fixedBrandId && <select
           value={ownerChoice}
           onChange={(e) => setOwnerChoice(e.target.value)}
           style={{ ...sans, fontSize: 14, border: `1px solid ${c.lineStrong}`, borderRadius: 6, padding: "8px 10px" }}
@@ -7543,7 +7365,7 @@ function NewLinkPageForm({ session, brands, onDone }) {
           {brands.map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}
-        </select>
+        </select>}
         <input
           value={slug}
           onChange={(e) => setSlug(e.target.value)}
@@ -7564,18 +7386,21 @@ function NewLinkPageForm({ session, brands, onDone }) {
   );
 }
 
-function LinkNaBioModule({ session }) {
+// brand = a secção "Link na bio" dentro de Formulários e leads da marca
+// (só as páginas dessa marca); sem brand, a lista de toda a agência.
+function LinkNaBioModule({ session, brand = null }) {
   const [openId, setOpenId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const pagesQuery = useLinkPages(true);
-  const brandsQuery = useBrands(true);
-  const pages = pagesQuery.data || [];
+  const brandsQuery = useBrands(!brand);
+  const allPages = pagesQuery.data || [];
+  const pages = brand ? allPages.filter((p) => p.ownerType === "brand" && p.ownerId === brand.id) : allPages;
   const brands = brandsQuery.data || [];
 
   const ownerLabel = (page) => {
     if (page.ownerType === "agency") return "A minha agência";
-    const brand = brands.find((b) => b.id === page.ownerId);
-    return brand ? brand.name : "Marca";
+    const owner = brand && page.ownerId === brand.id ? brand : brands.find((b) => b.id === page.ownerId);
+    return owner ? owner.name : "Marca";
   };
 
   const openPage = pages.find((p) => p.id === openId);
@@ -7586,6 +7411,38 @@ function LinkNaBioModule({ session }) {
         initialPage={{ ...openPage, ownerName: ownerLabel(openPage) }}
         onBack={() => setOpenId(null)}
       />
+    );
+  }
+
+  if (brand) {
+    return (
+      <section style={{ marginTop: 28 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
+          <h2 style={{ ...serif, fontWeight: 400, fontSize: 20, color: c.ink, margin: 0 }}>Link na bio</h2>
+          {!showForm && pages.length === 0 && (
+            <button type="button" onClick={() => setShowForm(true)} style={btnGhost}><Plus size={14} /> Criar a página</button>
+          )}
+        </div>
+        {showForm && <NewLinkPageForm session={session} brands={[]} fixedBrandId={brand.id} onDone={() => setShowForm(false)} />}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {pages.map((p) => (
+            <button key={p.id} type="button" onClick={() => setOpenId(p.id)}
+              style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left", background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "14px 18px", cursor: "pointer" }}>
+              <span style={{ width: 34, height: 34, borderRadius: 6, background: c.bossSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <Link2 size={16} color={c.bossText} strokeWidth={1.8} />
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ ...serif, display: "block", fontSize: 15, color: c.ink }}>{p.displayName || brand.name}</span>
+                <span style={{ ...sans, display: "block", fontSize: 13, color: c.mist, marginTop: 2, overflowWrap: "anywhere" }}>{publicLinkPageUrl(p.slug)}</span>
+              </span>
+              <ChevronRight size={16} color={c.mist} />
+            </button>
+          ))}
+          {!pagesQuery.isLoading && pages.length === 0 && !showForm && (
+            <div style={{ ...sans, fontSize: 14.5, color: c.mist }}>Esta marca ainda não tem página de link na bio.</div>
+          )}
+        </div>
+      </section>
     );
   }
 
@@ -8837,97 +8694,8 @@ function CalculadoraModule({ session }) {
 /* ---------------------------------------------------------
    EQUIPA
 --------------------------------------------------------- */
-function TeamMemberRow({ member, canManage, onRename, onRemove }) {
-  const { t } = useT();
-  const [name, setName] = useState(member.name);
-  const scope = member.scope;
-  const scopeText = scope.type === "full" ? t("team.fullAccess")
-    : scope.type === "agency" ? scope.name
-    : scope.type === "brands" ? `${scope.count} ${t(scope.count > 1 ? "team.brandsPlural" : "team.brandSingular")}`
-    : t("team.noScope");
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 14, background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "14px 18px" }}>
-      <div style={{ width: 38, height: 38, borderRadius: 999, background: c.bossSoft, color: c.bossText, display: "flex", alignItems: "center", justifyContent: "center", ...serif, fontSize: 15, flexShrink: 0 }}>
-        {member.initial}
-      </div>
-      <div style={{ flex: 1 }}>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== member.name && onRename(name.trim())}
-          readOnly={!canManage}
-          placeholder={t("team.noName")}
-          style={{ ...serif, fontSize: 14.5, color: c.ink, border: "none", outline: "none", background: "none", width: "100%" }}
-        />
-        <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginTop: 2 }}>{scopeText}, {member.email}</div>
-      </div>
-      <span style={{ ...sans, fontSize: 12.5, fontWeight: 600, color: c.bossText, background: c.bossSoft, borderRadius: 999, padding: "4px 10px" }}>
-        {t(`role.${member.roleKey}`, member.role)}
-      </span>
-      {canManage && (
-        <button onClick={onRemove} style={{ background: "none", border: "none", cursor: "pointer", color: c.mist, flexShrink: 0 }}>
-          <Trash2 size={15} />
-        </button>
-      )}
-    </div>
-  );
-}
-
 function EquipaModule({ session }) {
-  const { t } = useT();
-  const [showInvite, setShowInvite] = useState(false);
-  const membersQuery = useTeamMembers(true);
-  const renameMember = useRenameMember();
-  const removeMember = useRemoveMember();
-  const members = membersQuery.data || [];
-  const canManage = session.role === "admin_geral" || session.role === "agencia_admin";
-
-  return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <Eyebrow>{t("team.eyebrow")}</Eyebrow>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-        <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: 0 }}>{t("team.title")}</h1>
-        {canManage && (
-          <button
-            onClick={() => setShowInvite((v) => !v)}
-            style={{
-              ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: "#fff",
-              background: c.boss, border: "none", borderRadius: 6, padding: "9px 16px", cursor: "pointer",
-            }}
-          >
-            <Plus size={14} /> {t("team.invite")}
-          </button>
-        )}
-      </div>
-
-      {showInvite && (
-        <div style={{ background: c.bossSoft, borderRadius: 3, padding: "16px 18px", marginBottom: 20, ...sans, fontSize: 14, color: c.ink, lineHeight: 1.7 }}>
-          {t("team.inviteHelp1")}
-          <br />1. {t("team.inviteHelp2")}
-          <br />2. {t("team.inviteHelp3")}
-        </div>
-      )}
-
-      {membersQuery.isLoading && <div style={{ ...sans, fontSize: 14.5, color: c.mist }}>{t("common.loading")}</div>}
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {members.map((m) => (
-          <TeamMemberRow
-            key={m.id}
-            member={m}
-            canManage={canManage}
-            onRename={(name) => renameMember.mutate({ id: m.id, name })}
-            onRemove={() => removeMember.mutate(m.id)}
-          />
-        ))}
-        {!membersQuery.isLoading && members.length === 0 && (
-          <div style={{ ...sans, fontSize: 14.5, color: c.mistLight, textAlign: "center", padding: "40px 0" }}>
-            {t("team.empty")}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  return <TeamModule session={session} />;
 }
 
 /* ---------------------------------------------------------
@@ -10040,11 +9808,24 @@ function readNavFromUrl() {
   return { nav: p.get("v") || (brandId ? "marcas" : "painel"), brandId, sub: brandId ? p.get("m") || null : null };
 }
 
+// O link do convite (ou de "Esqueci-me da palavra-passe") chega com
+// #...type=invite / type=recovery. Lê-se já, antes de o Supabase limpar o endereço.
+const AUTH_LINK_NEEDS_PASSWORD = (() => {
+  try {
+    const type = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type");
+    return type === "invite" || type === "recovery";
+  } catch {
+    return false;
+  }
+})();
+
 function BigBossPrototypeInner() {
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [needsPassword, setNeedsPassword] = useState(AUTH_LINK_NEEDS_PASSWORD);
   const [place, setPlace] = useState(readNavFromUrl);
-  const { brandId, sub } = place;
+  const { sub } = place;
+  let brandId = place.brandId;
   let nav = place.nav;
   const [addBrandError, setAddBrandError] = useState("");
 
@@ -10089,8 +9870,9 @@ function BigBossPrototypeInner() {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      async (_event, authSession) => {
+      async (event, authSession) => {
         if (!active) return;
+        if (event === "PASSWORD_RECOVERY") setNeedsPassword(true);
         if (!authSession?.user) {
           sessionUserIdRef.current = null;
           setSession(null);
@@ -10132,6 +9914,10 @@ function BigBossPrototypeInner() {
     return <LoginPage />;
   }
 
+  if (needsPassword) {
+    return <SetPasswordScreen fonts={FONTS} onDone={() => setNeedsPassword(false)} />;
+  }
+
   if (session.profileMissing) {
     return (
       <div style={{ minHeight: "100vh", background: c.paper, display: "flex", alignItems: "center", justifyContent: "center", padding: 20, ...sans }}>
@@ -10163,7 +9949,17 @@ function BigBossPrototypeInner() {
   const navAllowed = NAV_ACCESS[session.role];
   if (navAllowed && navAllowed !== "all" && !navAllowed.includes(nav)) nav = "painel";
   // Secções retiradas do menu (Portfólio, Mapa de Crescimento): links antigos vão para o painel.
-  if (!NAV.some((n) => n.key === nav)) nav = "painel";
+  // As secções que passaram para dentro de outra entrada (NAV_PARENT) continuam a abrir.
+  if (!NAV.some((n) => n.key === nav) && !NAV_PARENT[nav]) nav = "painel";
+  if (nav === "centro") nav = "painel";
+  if (nav === "clientes-novos") nav = "reunioes";
+  const isClientRole = CLIENT_ROLES.includes(session.role);
+  const navAllows = (key) => !navAllowed || navAllowed === "all" || navAllowed.includes(key);
+  // Cliente com uma só marca entra direto nela.
+  if (isClientRole && nav === "painel" && brandsQuery.isSuccess && brands.length === 1) {
+    nav = "marcas";
+    brandId = brands[0].id;
+  }
 
   const previewAs = (roleKey) => {
     setSession((prev) => ({ ...prev, role: roleKey }));
@@ -10189,7 +9985,10 @@ function BigBossPrototypeInner() {
 
   let content;
   if (nav === "painel") {
-    content = <PainelGlobal brands={brands} onOpenBrand={openBrand} onNavigate={goToNav} session={session} />;
+    content = (
+      <AgencyToday brands={brands} session={session} onOpenBrand={openBrand} onNavigate={goToNav}
+        agenda={isClientRole ? null : <CentroComandoTabs session={session} />} />
+    );
   } else if (nav === "marcas" && !brandId) {
     content = (
       <MarcasList
@@ -10199,6 +9998,7 @@ function BigBossPrototypeInner() {
         addBrandError={addBrandError}
         addingBrand={addBrandMutation.isPending}
         canManage={session.role === "admin_geral" || session.role === "agencia_admin"}
+        onOpenLinks={navAllows("link") ? () => setNav("link") : null}
       />
     );
   } else if (nav === "marcas" && brandId && brandsQuery.isSuccess && !brand) {
@@ -10228,8 +10028,6 @@ function BigBossPrototypeInner() {
     content = <PropostasModule session={session} />;
   } else if (nav === "contratos") {
     content = <ContractsModule session={session} />;
-  } else if (nav === "centro") {
-    content = <CentroComandoModule session={session} />;
   } else if (nav === "conhecimento") {
     content = <BaseConhecimentoModule session={session} />;
   } else if (nav === "link") {
@@ -10245,17 +10043,33 @@ function BigBossPrototypeInner() {
   } else {
     content = <EmConstrucao label={nav} onBack={() => setNav("painel")} />;
   }
+  const parentNav = NAV_PARENT[nav] || nav;
+  if (SECTION_TABS[parentNav]) {
+    content = (
+      <>
+        <SectionTabs parent={parentNav} active={nav} onNavigate={goToNav} allowed={navAllows} />
+        {content}
+      </>
+    );
+  }
+
+  // Dentro de uma marca o menu passa a ser o da marca (régua e barra do telemóvel).
+  const inBrand = nav === "marcas" && !!brand;
+  const brandNav = inBrand
+    ? { brand, brands, sub, onOpenSub: setSub, onOpenBrand: openBrand, onAllBrands: () => setNav("marcas") }
+    : null;
 
   return (
     <div style={{ minHeight: "100vh" }}>
       <PaymentReminderBanner session={session} />
       <div className="bb-app" style={{ display: "flex", background: c.paper, minHeight: "100vh", ...sans }}>
       <style>{FONTS}</style>
-      <Sidebar active={nav} onNavigate={goToNav} session={session} roleInfo={roleInfo} onLogout={logout} />
-      <div style={{ flex: 1 }}>
+      <Sidebar active={nav} onNavigate={goToNav} session={session} roleInfo={roleInfo} onLogout={logout} brandNav={brandNav} />
+      <div style={{ flex: 1, minWidth: 0 }}>
         <TopBar onLogout={logout} session={session} />
         {content}
       </div>
+      <AppMobileBar nav={nav} brandNav={brandNav} session={session} onNavigate={goToNav} onLogout={logout} />
       {import.meta.env.DEV && (
         <DevRoleSwitcher role={session.role} onChange={previewAs} />
       )}

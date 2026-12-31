@@ -36,12 +36,18 @@ const FIXTURES = {
     { id: "sc2", brand_id: B1, name: "Lembrete de Natal", body: "Feliz Natal!", status: "scheduled", scheduled_at: iso(3), scheduled_payload: { contactIds: ["x1", "x2"] }, created_at: iso(-2) },
   ],
   tags: [
-    { id: "t1", brand_id: B1, name: "Lead_LandingPage", color: "#7C52A8", created_at: iso(-30), contact_tags: [{ count: 12 }] },
-    { id: "t2", brand_id: B1, name: "Cliente", color: "#1F7A4D", created_at: iso(-20), contact_tags: [{ count: 34 }] },
-    { id: "t3", brand_id: B1, name: "Indicada", color: "#B0820D", created_at: iso(-10), contact_tags: [{ count: 3 }] },
+    { id: "t1", brand_id: B1, name: "Lead_LandingPage", color: "#7C52A8", category: "origem", description: "Veio da landing page das limpezas de pele.", created_at: iso(-30), contact_tags: [{ count: 12 }] },
+    { id: "t2", brand_id: B1, name: "Cliente", color: "#1F7A4D", category: "estado", description: "Já fez pelo menos um serviço.", created_at: iso(-20), contact_tags: [{ count: 34 }] },
+    { id: "t3", brand_id: B1, name: "Indicada", color: "#B0820D", category: "origem", description: "", created_at: iso(-10), contact_tags: [{ count: 3 }] },
+    { id: "t4", brand_id: B1, name: "comprou:limpeza-pack", color: "#3B82F6", category: null, description: "", created_at: iso(-10), contact_tags: [{ count: 5 }] },
+    { id: "t5", brand_id: B1, name: "rgpd:opt-out", color: "#6B7280", category: null, description: "Pediu para não receber mais emails.", created_at: iso(-10), contact_tags: [{ count: 2 }] },
+    { id: "t6", brand_id: B1, name: "Interesse depilação", color: "#EC4899", category: "interesse", description: "", created_at: iso(-10), contact_tags: [{ count: 9 }] },
+    { id: "t7", brand_id: B1, name: "Teste antigo", color: "#6B7280", category: null, description: "", created_at: iso(-100), contact_tags: [{ count: 0 }] },
   ],
   contacts: [
     { id: "c1", brand_id: B1, name: "Marta Ferreira", email: "marta@clinica.pt", phone: "+351912345678", source: "landing_page", opted_in_whatsapp: true, opted_in_email: true, opted_in_sms: false, birth_date: null, referred_by: null, created_at: iso(-3), contact_tags: [{ tag_id: "t1", tags: { id: "t1", name: "Lead_LandingPage", color: "#7C52A8" } }] },
+    { id: "c3", brand_id: B1, name: "Joana Pires", email: "joana@exemplo.pt", phone: "+351961112233", source: "formulario", opted_in_whatsapp: true, opted_in_email: false, opted_in_sms: true, lead_score: 78, custom_fields: { interesse: "Limpeza de pele", ciclo_vida: "lead" }, created_at: iso(-40), contact_tags: [{ tag_id: "t6", tags: { id: "t6", name: "Interesse depilação" } }, { tag_id: "t1", tags: { id: "t1", name: "Lead_LandingPage" } }, { tag_id: "t3", tags: { id: "t3", name: "Indicada" } }, { tag_id: "t2", tags: { id: "t2", name: "Cliente" } }] },
+    { id: "c4", brand_id: B1, name: "Sofia Mendes Carvalho", email: "", phone: "+351922000444", source: "importacao", opted_in_whatsapp: false, opted_in_email: false, opted_in_sms: false, created_at: iso(-200), contact_tags: [] },
     { id: "c2", brand_id: B1, name: "Rita Almeida", email: "rita@exemplo.pt", phone: "+351933000111", source: "manual", opted_in_whatsapp: false, opted_in_email: true, opted_in_sms: false, birth_date: day(-9000), referred_by: "c1", created_at: iso(-9), contact_tags: [{ tag_id: "t2", tags: { id: "t2", name: "Cliente", color: "#1F7A4D" } }] },
   ],
   contracts: [
@@ -71,10 +77,50 @@ const FIXTURES = {
       created_at: iso(-0.02), brands: { name: "Clínica Aurora" },
     },
   ],
+  pipelines: [{ id: "pl1", brand_id: B1, name: "Vendas", is_default: true, created_at: iso(-50) }],
+  pipeline_stages: [
+    { id: "ps1", pipeline_id: "pl1", name: "Novo Lead", position: 0 },
+    { id: "ps2", pipeline_id: "pl1", name: "Contactado", position: 1 },
+    { id: "ps3", pipeline_id: "pl1", name: "Proposta", position: 2 },
+    { id: "ps4", pipeline_id: "pl1", name: "Ganho", position: 3, is_won: true },
+  ],
+  deals: [
+    { id: "d1", brand_id: B1, pipeline_id: "pl1", stage_id: "ps1", contact_id: "c1", title: "Pack limpezas", value: 240, status: "open", created_at: iso(-3), stage_changed_at: iso(-3), contacts: { id: "c1", name: "Marta Ferreira" }, pipelines: { name: "Vendas" }, pipeline_stages: { name: "Novo Lead" } },
+    { id: "d2", brand_id: B1, pipeline_id: "pl1", stage_id: "ps2", contact_id: "c3", title: "Depilação laser 6 sessões", value: 480, status: "open", created_at: iso(-20), stage_changed_at: iso(-12), contacts: { id: "c3", name: "Joana Pires" }, pipelines: { name: "Vendas" }, pipeline_stages: { name: "Contactado" } },
+    { id: "d3", brand_id: B1, pipeline_id: "pl1", stage_id: "ps4", contact_id: "c2", title: "Pack brushing", value: 150, status: "won", created_at: iso(-15), stage_changed_at: iso(-2), contacts: { id: "c2", name: "Rita Almeida" }, pipelines: { name: "Vendas" }, pipeline_stages: { name: "Ganho" } },
+  ],
+  activities: [
+    { id: "a1", brand_id: B1, contact_id: "c3", type: "note", body: "Prefere marcações ao fim da tarde. Pele sensível.", created_at: iso(-1) },
+    { id: "a2", brand_id: B1, contact_id: "c3", deal_id: "d2", type: "stage_change", body: "Novo Lead para Contactado", created_at: iso(-12) },
+  ],
+  whatsapp_messages: [
+    { id: "wm1", conversation_id: "wc1", direction: "inbound", type: "text", body: "Olá! Ainda há vaga para sábado de manhã?", created_at: iso(-0.1) },
+    { id: "wm2", conversation_id: "wc1", direction: "outbound", type: "text", body: "Olá Joana, temos às 10h. Quer que reserve?", created_at: iso(-0.09) },
+  ],
+  email_sends: [
+    { id: "es1", status: "opened", sent_at: iso(-4), created_at: iso(-4), email_campaigns: { name: "Novembro", subject: "As novidades de novembro" } },
+  ],
+  form_submissions: [{ id: "fs1", submitted_at: iso(-40), answers: { a: 1, b: 2, c: 3 }, forms: { name: "Que profissional de estética és?" } }],
+  automation_runs: [{ id: "ar1", status: "waiting", next_run_at: iso(2), created_at: iso(-5), automations: { name: "Boas-vindas" }, automation_steps: { type: "action", action_type: "send_email" } }],
+  client_packs: [{ id: "cpk1", name: "Pack Brushing, 10 sessões", sessions_total: 10, sessions_used: 6, expires_at: iso(200), status: "active" }],
+  contact_tags: [{ created_at: iso(-40), tags: { name: "Lead_LandingPage" } }, { created_at: iso(-30), tags: { name: "Cliente" } }],
+  whatsapp_conversations: [
+    { id: "wc1", brand_id: B1, last_inbound_at: iso(-0.1), read_at: null },
+    { id: "wc2", brand_id: B1, last_inbound_at: iso(-0.2), read_at: iso(-0.5) },
+    { id: "wc3", brand_id: B1, last_inbound_at: iso(-1), read_at: iso(-0.9) },
+    { id: "wc4", brand_id: B3, last_inbound_at: iso(-0.05), read_at: null },
+  ],
+  creative_options: [{ id: "co1", brand_id: B2, status: "sent" }],
+  twilio_account_health: [{ brand_id: B3, status: "suspended" }],
+  booking_appointments: [
+    { id: "ba1", brand_id: B1, starts_at: new Date(new Date().setHours(10, 0, 0, 0)).toISOString(), customer_name: "Joana Pires", status: "confirmed", booking_services: { name: "Limpeza de pele" }, booking_staff: { name: "Ana" } },
+    { id: "ba2", brand_id: B1, starts_at: new Date(new Date().setHours(11, 30, 0, 0)).toISOString(), customer_name: "Rita Gomes", status: "confirmed", booking_services: { name: "Verniz gel" }, booking_staff: { name: "Sofia" } },
+  ],
+  action_plans: [{ id: "ap1", brand_id: B1, title: "Encher as manhãs de semana", status: "active", sort_order: 1, goals: [{ description: "a", completed: true }, { description: "b", completed: true }, { description: "c", completed: false }, { description: "d", completed: false }], created_at: iso(-10) }],
   contents: [
     { id: "ct1", brand_id: B1, type: "reel", platform: ["instagram"], title: "Antes e depois: limpeza de pele", approval_status: "pending", scheduled_date: day(3), client_note: null, media_urls: [], caption: "Resultado real, sem filtros.", created_at: iso(-2) },
     { id: "ct2", brand_id: B1, type: "carrossel", platform: ["instagram", "facebook"], title: "5 erros de pedicure", approval_status: "pending", scheduled_date: day(5), client_note: null, media_urls: [], caption: "Guarda para a próxima marcação.", created_at: iso(-3) },
-    { id: "ct3", brand_id: B1, type: "post", platform: ["facebook"], title: "Nova linha Podocare", approval_status: "approved", scheduled_date: day(7), client_note: null, media_urls: [], caption: "Já disponível.", created_at: iso(-5) },
+    { id: "ct3", brand_id: B1, type: "post", platform: ["facebook"], title: "Nova linha Podocare", approval_status: "approved", scheduled_date: day(0), client_note: null, media_urls: [], caption: "Já disponível.", created_at: iso(-5) },
   ],
   scripts: [
     { id: "sc1", brand_id: B1, title: "Roteiro: bastidores da formação", content: "Cena 1: chegada das alunas.", status: "pending", client_note: null, created_at: iso(-1) },
@@ -213,6 +259,19 @@ export const supabase = {
     if (name === "client_referral_data") return Promise.resolve({ data: REFERRAL, error: null });
     if (name === "referral_public_info") return Promise.resolve({ data: args.p_code === "ab12cd34" ? { referrerFirstName: "Ana", bookingBanner: REFERRAL_CONTENT.bookingBanner } : null, error: null });
     if (name === "referral_team_overview") return Promise.resolve({ data: [{ id: "c1", name: "Marta Ferreira", phone: null, qualified: 2, pending: 1, friends: [{ name: "Rita Almeida", qualified_at: iso(-20) }, { name: "Joana", qualified_at: iso(-3) }, { name: "Sofia", qualified_at: null }], used: [{ level: 1, used_at: iso(-5) }] }], error: null });
+    if (name === "team_list") return Promise.resolve({ data: [
+      { id: USER_ID, name: "Ana Silva", email: "ana@empower.pt", role: "admin_geral", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [], team_brand_ids: null, last_sign_in_at: iso(-1), invited_at: null, created_at: iso(-200) },
+      { id: "u2", name: "Inês Rocha", email: "ines@empower.pt", role: "membro", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [], team_brand_ids: null, last_sign_in_at: iso(-2), invited_at: null, created_at: iso(-90) },
+      { id: "u3", name: "Tiago Lopes", email: "tiago@empower.pt", role: "membro", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [], team_brand_ids: [B1, B3], last_sign_in_at: iso(-5), invited_at: null, created_at: iso(-60) },
+      { id: "u4", name: "Marta Ferreira", email: "marta@clinicaaurora.pt", role: "aprovador_marca", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [B1], team_brand_ids: null, last_sign_in_at: iso(-3), invited_at: null, created_at: iso(-30) },
+      { id: "u5", name: "Rui Matos", email: "rui@barbearianobre.pt", role: "aprovador_marca", agency_id: AGENCY_ID, agency_name: "Empower Marketing", brand_ids: [B3], team_brand_ids: null, last_sign_in_at: null, invited_at: iso(-1), created_at: iso(-1) },
+    ], error: null });
+    if (name === "crm_contact_overview") return Promise.resolve({ data: [
+      { contact_id: "c1", last_at: iso(-1), last_kind: "whatsapp", next_booking_at: iso(2) },
+      { contact_id: "c3", last_at: iso(-0.1), last_kind: "whatsapp", next_booking_at: iso(4) },
+      { contact_id: "c4", last_at: iso(-120), last_kind: "marcacao", next_booking_at: null },
+    ], error: null });
+    if (name === "team_usage") return Promise.resolve({ data: { used: 3, limit: null, plan: null, clients: 2 }, error: null });
     return Promise.resolve({ data: /^(can_|is_)/.test(name) ? true : null, error: null });
   },
   channel: () => channelStub,

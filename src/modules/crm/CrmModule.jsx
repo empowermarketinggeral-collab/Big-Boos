@@ -4,12 +4,14 @@ import { supabase, fetchAll } from "../../lib/supabaseClient.js";
 import { c, sans, serif, Eyebrow, Modal, inputStyle, btnPrimary, btnGhost, display } from "../../shared/theme.jsx";
 import {
   ArrowLeft, Plus, X, Trash2, Pencil, Phone, Mail, Search, GripVertical, Download, Upload, Link2, ShoppingBag, Flame,
+  MessageCircle, Smartphone, MoreHorizontal,
 } from "lucide-react";
+import ContactCard, { sourceLabel } from "./ContactCard.jsx";
 import LeadIntakeModal from "./LeadIntakeModal.jsx";
 import HotmartModal from "./HotmartModal.jsx";
 import { parseCsv, findColumn, normalizePhone } from "../../shared/csv.js";
 import TagsView from "./TagsView.jsx";
-import { useUrlState } from "../../shared/urlState.js";
+import { useUrlState, setParams } from "../../shared/urlState.js";
 
 /* ---------------------------------------------------------
    CRM — Contactos + Pipeline (Kanban) + Negócios
@@ -39,6 +41,8 @@ function mapContactRow(row) {
     source: row.source || "",
     optedInWhatsapp: !!row.opted_in_whatsapp,
     optedInEmail: !!row.opted_in_email,
+    optedInSms: !!row.opted_in_sms,
+    customFields: row.custom_fields || {},
     birthDate: row.birth_date || "",
     referredBy: row.referred_by || "",
     leadScore: row.lead_score || 0,
@@ -483,6 +487,8 @@ function mapDealRow(row) {
     status: row.status,
     lostReason: row.lost_reason || "",
     createdAt: row.created_at,
+    // Migração 121; antes dela conta desde a criação.
+    stageChangedAt: row.stage_changed_at || row.created_at,
   };
 }
 
@@ -719,36 +725,153 @@ function ContactFormModal({ brandId, contact, contacts, onClose, session }) {
   );
 }
 
+// Última interação e próxima marcação de cada contacto (migração 121).
+// Sem a migração devolve vazio e a lista funciona na mesma.
+function useContactOverview(brandId) {
+  return useQuery({
+    queryKey: ["crm_overview", brandId],
+    enabled: !!brandId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("crm_contact_overview", { p_brand: brandId });
+      if (error) return new Map();
+      return new Map((data || []).map((r) => [r.contact_id, r]));
+    },
+  });
+}
+
+const DAY_MS = 86400000;
+const agoLabel = (iso) => {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / DAY_MS);
+  if (d <= 0) return "Hoje";
+  if (d === 1) return "Ontem";
+  if (d < 30) return `Há ${d} dias`;
+  const m = Math.floor(d / 30);
+  return m < 12 ? `Há ${m} ${m === 1 ? "mês" : "meses"}` : `Há mais de ${Math.floor(m / 12)} ${m < 24 ? "ano" : "anos"}`;
+};
+const nextLabel = (iso) => new Date(iso).toLocaleString("pt-PT", { timeZone: "Europe/Lisbon", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// "Leads quentes" usa a pontuação, que nunca aparece no ecrã.
+const HOT_SCORE = 60;
+const STALE_DAYS = 60;
+
+const CONTACT_VIEWS = [
+  { key: "todos", label: "Todos" },
+  { key: "quentes", label: "Leads quentes" },
+  { key: "novos", label: "Novos esta semana" },
+  { key: "parados", label: `Sem interação há ${STALE_DAYS} dias` },
+  { key: "sem-consentimento", label: "Sem consentimento" },
+];
+
+function lastInteraction(ct, overview) {
+  return overview?.get(ct.id)?.last_at || null;
+}
+
+function inView(view, ct, overview) {
+  const now = Date.now();
+  if (view === "quentes") return ct.leadScore >= HOT_SCORE;
+  if (view === "novos") return now - new Date(ct.createdAt).getTime() < 7 * DAY_MS;
+  if (view === "parados") {
+    const last = lastInteraction(ct, overview) || ct.createdAt;
+    return now - new Date(last).getTime() > STALE_DAYS * DAY_MS;
+  }
+  if (view === "sem-consentimento") return !ct.optedInWhatsapp && !ct.optedInEmail && !ct.optedInSms;
+  return true;
+}
+
+function ConsentIcons({ ct }) {
+  const items = [
+    ["WhatsApp", ct.optedInWhatsapp, MessageCircle],
+    ["Email", ct.optedInEmail, Mail],
+    ["SMS", ct.optedInSms, Smartphone],
+  ];
+  return (
+    <span style={{ display: "inline-flex", gap: 6 }}>
+      {items.map(([label, ok, Icon]) => (
+        <span key={label} title={`${label}: ${ok ? "pode receber" : "não autorizou"}`} aria-label={`${label}: ${ok ? "pode receber" : "não autorizou"}`}
+          style={{ display: "inline-flex", width: 26, height: 26, borderRadius: 999, alignItems: "center", justifyContent: "center",
+            background: ok ? c.sageSoft : "transparent", color: ok ? c.sage : c.lineStrong, border: ok ? "none" : `1px solid ${c.line}` }}>
+          <Icon size={13} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function MoreMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span style={{ position: "relative" }}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} style={btnGhost}>
+        <MoreHorizontal size={14} /> Mais
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Fechar" onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, background: "transparent", border: "none", zIndex: 19, cursor: "default" }} />
+          <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 20, minWidth: 220, padding: 6, background: c.folha, border: `1px solid ${c.lineStrong}`, borderRadius: 6 }}>
+            {items.filter(Boolean).map((it) => (
+              <button key={it.label} type="button" role="menuitem" disabled={it.disabled}
+                onClick={() => { setOpen(false); it.onClick(); }}
+                style={{ ...sans, display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 40, padding: "0 10px", background: "none", border: "none", textAlign: "left", fontSize: 14.5, color: it.disabled ? c.mistLight : c.ink, cursor: it.disabled ? "default" : "pointer" }}>
+                <it.icon size={15} color={c.mist} /> {it.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </span>
+  );
+}
+
+const pillSelect = { ...inputStyle, width: "auto", minWidth: 150, maxWidth: 240, minHeight: 40, padding: "6px 10px" };
+
 function ContactsView({ brand, session }) {
   const contactsQuery = useContacts(brand.id);
+  const overviewQuery = useContactOverview(brand.id);
+  const overview = overviewQuery.data;
   const deleteContact = useDeleteContact(brand.id);
   const importContacts = useImportContacts(brand.id);
   const fileInputRef = useRef(null);
+  const [openId, setOpenIdState] = useUrlState("contacto", "");
+  // Abrir uma ficha cria uma entrada no histórico: o "Voltar" do browser regressa à lista.
+  const setOpenId = (id) => {
+    if (id) setParams({ contacto: id }, { push: true });
+    setOpenIdState(id);
+  };
+  const [view, setView] = useUrlState("lista", "todos");
   const [query, setQuery] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [consentFilter, setConsentFilter] = useState("");
   const [editing, setEditing] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const [showLeadIntake, setShowLeadIntake] = useState(false);
   const [showHotmart, setShowHotmart] = useState(false);
-  const [hottestFirst, setHottestFirst] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(null);
   const [importResult, setImportResult] = useState(null);
   const [importError, setImportError] = useState("");
   const [selected, setSelected] = useState(() => new Set());
+  const [limit, setLimit] = useState(100);
   const toggleSelected = (id) => setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
-  const [tagFilter, setTagFilter] = useState("");
-  // Tags que existem nos contactos (para o filtro), por ordem alfabética.
-  const filterTags = [...new Map((contactsQuery.data || []).flatMap((ct) => ct.tags).map((t) => [t.id, t])).values()]
+  const all = contactsQuery.data || [];
+  const filterTags = [...new Map(all.flatMap((ct) => ct.tags).map((t) => [t.id, t])).values()]
     .sort((a, b) => a.name.localeCompare(b.name, "pt"));
-  const contacts = (contactsQuery.data || []).filter((ct) => {
+  const sources = [...new Set(all.map((ct) => ct.source).filter(Boolean))].sort();
+
+  const matches = (ct) => {
     if (tagFilter && !ct.tags.some((t) => t.id === tagFilter)) return false;
+    if (sourceFilter && ct.source !== sourceFilter) return false;
+    if (consentFilter === "whatsapp" && !ct.optedInWhatsapp) return false;
+    if (consentFilter === "email" && !ct.optedInEmail) return false;
+    if (consentFilter === "sms" && !ct.optedInSms) return false;
     const q = query.trim().toLowerCase();
     if (!q) return true;
     return ct.name.toLowerCase().includes(q) || ct.email.toLowerCase().includes(q) || ct.phone.includes(q)
       || ct.tags.some((t) => t.name.toLowerCase().includes(q));
-  });
-  // "Mais quentes": pontuação mais alta primeiro (quem contactar primeiro).
-  if (hottestFirst) contacts.sort((a, b) => b.leadScore - a.leadScore);
+  };
+  const counts = Object.fromEntries(CONTACT_VIEWS.map((v) => [v.key, all.filter((ct) => inView(v.key, ct, overview)).length]));
+  const contacts = all.filter((ct) => inView(view, ct, overview) && matches(ct));
+  // Leads quentes: a pontuação ordena, mas não aparece.
+  if (view === "quentes") contacts.sort((a, b) => b.leadScore - a.leadScore);
+  const filtered = query.trim() || tagFilter || sourceFilter || consentFilter || view !== "todos";
 
   const onFileSelected = async (e) => {
     const file = e.target.files?.[0];
@@ -765,47 +888,110 @@ function ContactsView({ brand, session }) {
     }
   };
 
+  const open = openId ? all.find((ct) => ct.id === openId) : null;
+
+  const modals = (
+    <>
+      {showForm && (
+        <ContactFormModal
+          brandId={brand.id}
+          contact={editing}
+          contacts={contactsQuery.data}
+          session={session}
+          onClose={() => { setShowForm(false); setEditing(null); }}
+        />
+      )}
+      {showHotmart && <HotmartModal brand={brand} onClose={() => setShowHotmart(false)} />}
+      {confirmingDelete && (
+        <Modal title="Apagar contacto" onClose={() => setConfirmingDelete(null)} width={380}>
+          <div style={{ ...sans, fontSize: 14.5, color: c.ink, marginBottom: 16 }}>
+            Apagar {confirmingDelete.name}? A ficha, as tags e o histórico desta pessoa saem do CRM. Não dá para desfazer.
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              onClick={() => deleteContact.mutate(confirmingDelete.id, { onSuccess: () => { setConfirmingDelete(null); setOpenId(""); } })}
+              style={{ ...btnPrimary, background: c.roseSolid }}
+            >
+              Apagar
+            </button>
+            <button onClick={() => setConfirmingDelete(null)} style={btnGhost}>Cancelar</button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+
+  if (openId && (open || contactsQuery.isLoading)) {
+    return (
+      <div>
+        {open ? (
+          <ContactCard
+            brand={brand}
+            contact={open}
+            session={session}
+            onBack={() => setOpenId("")}
+            onEdit={() => { setEditing(open); setShowForm(true); }}
+            onDelete={() => setConfirmingDelete(open)}
+          />
+        ) : <div style={{ ...sans, fontSize: 14.5, color: c.mist }}>A carregar…</div>}
+        {modals}
+      </div>
+    );
+  }
+
+  const exportRows = selected.size ? all.filter((ct) => selected.has(ct.id)) : all;
+
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
-        <div style={{ position: "relative", flex: 1, minWidth: 200, maxWidth: 320 }}>
-          <Search size={14} color={c.mist} style={{ position: "absolute", left: 10, top: 10 }} />
+      <div role="tablist" aria-label="Vistas" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+        {CONTACT_VIEWS.map((v) => {
+          const on = view === v.key;
+          return (
+            <button key={v.key} type="button" role="tab" aria-selected={on} onClick={() => { setView(v.key); setLimit(100); }}
+              style={{ ...sans, display: "inline-flex", alignItems: "center", gap: 8, minHeight: 38, padding: "0 14px", borderRadius: 999, fontSize: 14, fontWeight: 700, cursor: "pointer",
+                border: `1px solid ${on ? c.boss : c.lineStrong}`, background: on ? c.boss : c.folha, color: on ? c.onBoss : c.ink }}>
+              {v.label}
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: on ? c.onBoss : c.mist }}>{counts[v.key] ?? 0}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+        <div style={{ position: "relative", flex: "1 1 220px", minWidth: 0, maxWidth: 340 }}>
+          <Search size={15} color={c.mist} style={{ position: "absolute", left: 11, top: 12 }} />
           <input
-            style={{ ...inputStyle, paddingLeft: 32 }}
+            style={{ ...inputStyle, paddingLeft: 34, minHeight: 40 }}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Pesquisar contactos…"
+            placeholder="Procurar contactos"
+            aria-label="Procurar contactos"
           />
         </div>
-        <select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} aria-label="Filtrar por tag" style={{ ...inputStyle, width: "auto", minWidth: 170, maxWidth: 260 }}>
-          <option value="">Todas as tags</option>
+        <select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} aria-label="Filtrar por tag" style={pillSelect}>
+          <option value="">Tag: todas</option>
           {filterTags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            onClick={() => downloadCsv(`${brand.name}-contactos.csv`, contactsToCsv(contactsQuery.data || []))}
-            style={btnGhost}
-            disabled={!contactsQuery.data?.length}
-          >
-            <Download size={13} /> Exportar
-          </button>
+        <select value={consentFilter} onChange={(e) => setConsentFilter(e.target.value)} aria-label="Filtrar por consentimento" style={pillSelect}>
+          <option value="">Pode receber: tudo</option>
+          <option value="whatsapp">Pode receber WhatsApp</option>
+          <option value="email">Pode receber email</option>
+          <option value="sms">Pode receber SMS</option>
+        </select>
+        {sources.length > 1 && (
+          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} aria-label="Filtrar por origem" style={pillSelect}>
+            <option value="">Origem: todas</option>
+            {sources.map((s) => <option key={s} value={s}>{sourceLabel(s)}</option>)}
+          </select>
+        )}
+        <div style={{ display: "flex", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}>
           <input ref={fileInputRef} type="file" accept=".csv,text/csv" style={{ display: "none" }} onChange={onFileSelected} />
-          <button onClick={() => fileInputRef.current?.click()} style={btnGhost} disabled={importContacts.isPending}>
-            <Upload size={13} /> {importContacts.isPending ? "A importar…" : "Importar"}
-          </button>
-          <button
-            onClick={() => setHottestFirst((v) => !v)}
-            style={hottestFirst ? { ...btnGhost, color: c.bossText, borderColor: c.bossText } : btnGhost}
-            aria-pressed={hottestFirst}
-          >
-            <Flame size={13} /> Mais quentes
-          </button>
-          <button onClick={() => setShowLeadIntake(true)} style={btnGhost}>
-            <Link2 size={13} /> Entrada de leads
-          </button>
-          <button onClick={() => setShowHotmart(true)} style={btnGhost}>
-            <ShoppingBag size={13} /> Hotmart
-          </button>
+          <MoreMenu items={[
+            { label: importContacts.isPending ? "A importar…" : "Importar de CSV", icon: Upload, onClick: () => fileInputRef.current?.click(), disabled: importContacts.isPending },
+            { label: selected.size ? `Exportar os ${selected.size} escolhidos` : "Exportar todos (CSV)", icon: Download, disabled: !all.length,
+              onClick: () => downloadCsv(`${brand.name}-contactos.csv`, contactsToCsv(exportRows)) },
+            { label: "Hotmart", icon: ShoppingBag, onClick: () => setShowHotmart(true) },
+          ]} />
           <button onClick={() => { setEditing(null); setShowForm(true); }} style={btnPrimary}>
             <Plus size={14} /> Novo contacto
           </button>
@@ -825,104 +1011,82 @@ function ContactsView({ brand, session }) {
         </Modal>
       )}
 
-      {showForm && (
-        <ContactFormModal
-          brandId={brand.id}
-          contact={editing}
-          contacts={contactsQuery.data}
-          session={session}
-          onClose={() => { setShowForm(false); setEditing(null); }}
-        />
-      )}
-      {showLeadIntake && <LeadIntakeModal brand={brand} onClose={() => setShowLeadIntake(false)} />}
-      {showHotmart && <HotmartModal brand={brand} onClose={() => setShowHotmart(false)} />}
+      {modals}
 
       {contactsQuery.isLoading && <div style={{ ...sans, fontSize: 14.5, color: c.mist }}>A carregar…</div>}
 
       {selected.size > 0 && <BulkTagBar brandId={brand.id} selectedIds={[...selected]} onClear={() => setSelected(new Set())} />}
 
       {contacts.length > 0 && (
-        <label style={{ ...sans, fontSize: 13.5, color: c.mist, display: "flex", alignItems: "center", gap: 8, margin: "0 0 8px 16px", cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={contacts.every((ct) => selected.has(ct.id))}
-            onChange={(e) => setSelected((prev) => {
-              const next = new Set(prev);
-              contacts.forEach((ct) => (e.target.checked ? next.add(ct.id) : next.delete(ct.id)));
-              return next;
-            })}
-          />
-          {query.trim() || tagFilter ? `Selecionar os ${contacts.length} da pesquisa` : `Selecionar todos (${contacts.length})`}
-        </label>
-      )}
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {contacts.map((ct) => (
-          <div
-            key={ct.id}
-            style={{ display: "flex", alignItems: "center", gap: 14, background: selected.has(ct.id) ? c.bossSoft : c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "12px 16px" }}
-          >
-            <input type="checkbox" checked={selected.has(ct.id)} onChange={() => toggleSelected(ct.id)} aria-label={`Selecionar ${ct.name}`} style={{ flexShrink: 0 }} />
-            <div style={{ width: 34, height: 34, borderRadius: 999, background: c.bossSoft, color: c.bossText, display: "flex", alignItems: "center", justifyContent: "center", ...sans, fontSize: 14, fontWeight: 700, flexShrink: 0 }}>
-              {initials(ct.name)}
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ ...serif, fontSize: 14.5, color: c.ink }}>{ct.name}</div>
-              <div style={{ ...sans, fontSize: 12.5, color: c.mist, display: "flex", gap: 12, marginTop: 2, flexWrap: "wrap" }}>
-                {ct.phone && <span style={{ display: "flex", alignItems: "center", gap: 4 }}><Phone size={11} /> {ct.phone}</span>}
-                {ct.email && <span style={{ display: "flex", alignItems: "center", gap: 4 }}><Mail size={11} /> {ct.email}</span>}
-                {ct.lifecycle && <span>{ct.lifecycle}</span>}
-              </div>
-            </div>
-            {ct.leadScore > 0 && (
-              <span
-                title="Pontuação (0-100): probabilidade de avançar"
-                style={{
-                  ...sans, fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: "3px 9px", flexShrink: 0,
-                  color: ct.leadScore >= 60 ? "#fff" : c.bossText,
-                  background: ct.leadScore >= 60 ? c.roseSolid : `color-mix(in srgb, ${c.bossText} 12%, transparent)`,
-                }}
-              >
-                {ct.leadScore}
-              </span>
-            )}
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", maxWidth: 200 }}>
-              {ct.tags.map((tag) => (
-                <span key={tag.id} style={{ ...sans, fontSize: 12.5, fontWeight: 600, color: "#fff", background: tag.color, borderRadius: 999, padding: "3px 8px" }}>
-                  {tag.name}
+        <div className="bb-crm-list" style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3 }}>
+          <div className="bb-crm-row bb-crm-head" style={{ ...sans, fontSize: 13, color: c.mist, borderBottom: `1px solid ${c.line}` }}>
+            <input
+              type="checkbox"
+              aria-label={filtered ? `Escolher os ${contacts.length} desta vista` : `Escolher todos (${contacts.length})`}
+              checked={contacts.every((ct) => selected.has(ct.id))}
+              onChange={(e) => setSelected((prev) => {
+                const next = new Set(prev);
+                contacts.forEach((ct) => (e.target.checked ? next.add(ct.id) : next.delete(ct.id)));
+                return next;
+              })}
+            />
+            <span>{contacts.length} {contacts.length === 1 ? "contacto" : "contactos"}</span>
+            <span className="bb-crm-tags">Tags</span>
+            <span className="bb-crm-col">Última interação</span>
+            <span className="bb-crm-col">Próxima marcação</span>
+            <span className="bb-crm-col">Pode receber</span>
+          </div>
+          {contacts.slice(0, limit).map((ct) => {
+            const ov = overview?.get(ct.id);
+            const last = ov?.last_at;
+            const stale = last && Date.now() - new Date(last).getTime() > STALE_DAYS * DAY_MS;
+            return (
+              <div key={ct.id} className="bb-crm-row" onClick={() => setOpenId(ct.id)}
+                style={{ cursor: "pointer", borderBottom: `1px solid ${c.line}`, background: selected.has(ct.id) ? c.bossSoft : "transparent" }}>
+                <input type="checkbox" checked={selected.has(ct.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleSelected(ct.id)} aria-label={`Escolher ${ct.name}`} />
+                <span style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                  <span style={{ flex: "none", width: 36, height: 36, borderRadius: 999, background: c.bossSoft, color: c.bossText, display: "inline-flex", alignItems: "center", justifyContent: "center", ...sans, fontSize: 14, fontWeight: 700 }}>
+                    {initials(ct.name)}
+                  </span>
+                  <span style={{ minWidth: 0 }}>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setOpenId(ct.id); }}
+                      style={{ ...sans, display: "block", maxWidth: "100%", padding: 0, background: "none", border: "none", fontSize: 15, fontWeight: 700, color: c.ink, textAlign: "left", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {ct.name}
+                    </button>
+                    <span style={{ ...sans, display: "block", fontSize: 13, color: c.mist, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {[sourceLabel(ct.source), ct.phone || ct.email].filter(Boolean).join(", ")}
+                    </span>
+                  </span>
                 </span>
-              ))}
+                <span className="bb-crm-tags" style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 0 }}>
+                  {ct.tags.slice(0, 3).map((tag) => (
+                    <span key={tag.id} style={{ ...sans, fontSize: 12.5, fontWeight: 700, color: c.bossText, background: c.bossSoft, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap", maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {tag.name}
+                    </span>
+                  ))}
+                  {ct.tags.length > 3 && <span style={{ ...sans, fontSize: 12.5, color: c.mist, padding: "2px 4px" }}>+{ct.tags.length - 3}</span>}
+                </span>
+                <span className="bb-crm-col" style={{ ...sans, fontSize: 14, color: stale ? c.rose : c.ink }}>
+                  {last ? agoLabel(last) : <span style={{ color: c.mistLight }}>Sem registo</span>}
+                </span>
+                <span className="bb-crm-col" style={{ ...sans, fontSize: 14, color: ov?.next_booking_at ? c.ink : c.mistLight }}>
+                  {ov?.next_booking_at ? nextLabel(ov.next_booking_at) : "Sem marcação"}
+                </span>
+                <span className="bb-crm-col"><ConsentIcons ct={ct} /></span>
+              </div>
+            );
+          })}
+          {contacts.length > limit && (
+            <div style={{ padding: 12, textAlign: "center" }}>
+              <button type="button" onClick={() => setLimit((n) => n + 200)} style={btnGhost}>Mostrar mais ({contacts.length - limit})</button>
             </div>
-            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-              <button onClick={() => { setEditing(ct); setShowForm(true); }} style={{ background: "none", border: "none", cursor: "pointer", color: c.mist, padding: 6 }}>
-                <Pencil size={14} />
-              </button>
-              <button onClick={() => setConfirmingDelete(ct.id)} style={{ background: "none", border: "none", cursor: "pointer", color: c.mist, padding: 6 }}>
-                <Trash2 size={14} />
-              </button>
-            </div>
-          </div>
-        ))}
-        {!contactsQuery.isLoading && contacts.length === 0 && (
-          <div style={{ ...sans, fontSize: 14.5, color: c.mistLight, textAlign: "center", padding: "40px 0" }}>
-            Ainda não há contactos.
-          </div>
-        )}
-      </div>
-
-      {confirmingDelete && (
-        <Modal title="Eliminar contacto" onClose={() => setConfirmingDelete(null)} width={360}>
-          <div style={{ ...sans, fontSize: 14.5, color: c.ink, marginBottom: 16 }}>Tens a certeza? Esta ação não pode ser desfeita.</div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              onClick={() => deleteContact.mutate(confirmingDelete, { onSuccess: () => setConfirmingDelete(null) })}
-              style={{ ...btnPrimary, background: c.roseSolid }}
-            >
-              Eliminar
-            </button>
-            <button onClick={() => setConfirmingDelete(null)} style={btnGhost}>Cancelar</button>
-          </div>
-        </Modal>
+          )}
+        </div>
+      )}
+      {!contactsQuery.isLoading && contacts.length === 0 && (
+        <div style={{ ...sans, fontSize: 14.5, color: c.mist, textAlign: "center", padding: "40px 0" }}>
+          {all.length === 0 ? "Ainda não há contactos." : "Ninguém nesta vista com estes filtros."}
+        </div>
       )}
     </div>
   );
@@ -981,7 +1145,21 @@ function NewDealModal({ brandId, pipelineId, stageId, contacts, onClose, session
 // Motivos de perda: alimentam os fluxos de resgate (preço, timing…).
 const LOST_REASONS = ["Preço", "Timing", "Sem tempo", "Escolheu outra formação", "Sem resposta", "Não qualificada", "Outro"];
 
-function DealDrawer({ deal, stages, pipelineId, brandId, onClose, session }) {
+const daysIn = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+const STUCK_DAYS = 7;
+
+function useIsNarrow(px = 860) {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(`(max-width: ${px}px)`).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${px}px)`);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [px]);
+  return narrow;
+}
+
+function DealDrawer({ deal, stages, pipelineId, brandId, onClose, session, onOpenContact }) {
   const updateStage = useUpdateDealStage(pipelineId);
   const deleteDeal = useDeleteDeal(pipelineId);
   const activitiesQuery = useDealActivities(deal.id);
@@ -1000,14 +1178,23 @@ function DealDrawer({ deal, stages, pipelineId, brandId, onClose, session }) {
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 18 }}>
           <div>
             <div style={{ ...serif, fontSize: 18, color: c.ink }}>{deal.title}</div>
-            {deal.contactName && <div style={{ ...sans, fontSize: 13.5, color: c.mist, marginTop: 3 }}>{deal.contactName}</div>}
+            {deal.contactName && (
+              <button type="button" onClick={() => onOpenContact?.(deal.contactId)} disabled={!deal.contactId || !onOpenContact}
+                style={{ ...sans, display: "block", fontSize: 14, color: c.bossText, background: "none", border: "none", padding: 0, marginTop: 4, cursor: "pointer", textDecoration: "underline" }}>
+                {deal.contactName}: abrir a ficha
+              </button>
+            )}
           </div>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: c.mist, padding: 4 }}><X size={18} /></button>
         </div>
 
-        <div style={{ ...display, fontSize: 22, color: c.bossText, marginBottom: 18 }}>{money(deal.value)}</div>
+        <div style={{ ...display, fontSize: 22, color: c.bossText, marginBottom: 6 }}>{money(deal.value)}</div>
+        <div style={{ ...sans, fontSize: 14, color: deal.status === "open" && daysIn(deal.stageChangedAt) > STUCK_DAYS ? c.amber : c.mist, marginBottom: 18 }}>
+          Nesta fase há {daysIn(deal.stageChangedAt)} {daysIn(deal.stageChangedAt) === 1 ? "dia" : "dias"}
+          {(activitiesQuery.data || [])[0] ? `. Última nota: ${new Date(activitiesQuery.data[0].created_at).toLocaleDateString("pt-PT", { day: "numeric", month: "short" })}` : ""}
+        </div>
 
-        <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginBottom: 6 }}>Fase</div>
+        <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginBottom: 6 }}>Mudar de fase</div>
         <select
           style={{ ...inputStyle, marginBottom: 18 }}
           value={deal.stageId}
@@ -1062,6 +1249,8 @@ function DealDrawer({ deal, stages, pipelineId, brandId, onClose, session }) {
 }
 
 function DealCard({ deal, onOpen }) {
+  const days = daysIn(deal.stageChangedAt);
+  const stuck = deal.status === "open" && days > STUCK_DAYS;
   return (
     <div
       draggable
@@ -1074,7 +1263,10 @@ function DealCard({ deal, onOpen }) {
         <div style={{ minWidth: 0 }}>
           <div style={{ ...sans, fontSize: 14.5, fontWeight: 600, color: c.ink }}>{deal.title}</div>
           {deal.contactName && <div style={{ ...sans, fontSize: 12.5, color: c.mist, marginTop: 2 }}>{deal.contactName}</div>}
-          <div style={{ ...sans, fontSize: 13.5, fontWeight: 600, color: c.bossText, marginTop: 5 }}>{money(deal.value)}</div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 5 }}>
+            <span style={{ ...sans, fontSize: 13.5, fontWeight: 600, color: c.bossText }}>{money(deal.value)}</span>
+            <span style={{ ...sans, fontSize: 12.5, fontWeight: stuck ? 700 : 400, color: stuck ? c.amber : c.mistLight }}>{days === 0 ? "Hoje" : `${days} ${days === 1 ? "dia" : "dias"}`}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -1235,7 +1427,16 @@ function AddStageColumn({ onAdd }) {
   );
 }
 
-function PipelineView({ brand, session }) {
+function PipelineStat({ label, value, tone }) {
+  return (
+    <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "10px 14px" }}>
+      <div style={{ ...sans, fontSize: 13, color: c.mist }}>{label}</div>
+      <div style={{ ...serif, fontSize: 22, color: tone || c.ink, marginTop: 2 }}>{value}</div>
+    </div>
+  );
+}
+
+function PipelineView({ brand, session, onOpenContact }) {
   const pipelinesQuery = usePipelines(brand.id);
   const createDefaultPipeline = useCreateDefaultPipeline(brand.id);
   const creatingRef = useRef(false);
@@ -1267,6 +1468,9 @@ function PipelineView({ brand, session }) {
   const [addingToStage, setAddingToStage] = useState(null);
   const [openDeal, setOpenDeal] = useState(null);
   const updateDealStage = useUpdateDealStage(pipeline?.id);
+  const [onlyStuck, setOnlyStuck] = useState(false);
+  const [mobileStage, setMobileStage] = useState(null);
+  const narrow = useIsNarrow();
 
   const createPipeline = useCreatePipeline(brand.id);
   const updatePipeline = useUpdatePipeline(brand.id);
@@ -1280,8 +1484,17 @@ function PipelineView({ brand, session }) {
   }
 
   const stages = stagesQuery.data || [];
-  const deals = dealsQuery.data || [];
+  const allDeals = dealsQuery.data || [];
   const pipelines = pipelinesQuery.data || [];
+  const isStuck = (d) => d.status === "open" && daysIn(d.stageChangedAt) > STUCK_DAYS;
+  const deals = onlyStuck ? allDeals.filter(isStuck) : allDeals;
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const wonMonth = allDeals.filter((d) => d.status === "won" && new Date(d.stageChangedAt) >= monthStart);
+  const closed = allDeals.filter((d) => d.status !== "open");
+  const closeRate = closed.length ? Math.round((closed.filter((d) => d.status === "won").length / closed.length) * 100) : null;
+  const openValue = allDeals.filter((d) => d.status === "open").reduce((sum, d) => sum + (d.value || 0), 0);
+  const stuckCount = allDeals.filter(isStuck).length;
+  const currentMobileStage = stages.find((st) => st.id === mobileStage) || stages[0];
 
   return (
     <div>
@@ -1301,7 +1514,48 @@ function PipelineView({ brand, session }) {
         </button>
       </div>
 
-      <div style={{ display: "flex", gap: 14, overflowX: "auto", paddingBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 14 }}>
+        <PipelineStat label="Em aberto" value={money(openValue)} />
+        <PipelineStat label="Ganho este mês" value={`${money(wonMonth.reduce((sum, d) => sum + (d.value || 0), 0))}`} tone={wonMonth.length ? c.sage : undefined} />
+        <PipelineStat label="Taxa de fecho" value={closeRate == null ? "Sem fechos" : `${closeRate}%`} />
+        <PipelineStat label={`Parados há mais de ${STUCK_DAYS} dias`} value={stuckCount} tone={stuckCount ? c.amber : undefined} />
+      </div>
+
+      <label style={{ ...sans, display: "inline-flex", alignItems: "center", gap: 8, minHeight: 40, fontSize: 14.5, color: c.ink, cursor: "pointer", marginBottom: 10 }}>
+        <input type="checkbox" checked={onlyStuck} onChange={(e) => setOnlyStuck(e.target.checked)} />
+        Só os parados há mais de {STUCK_DAYS} dias
+      </label>
+
+      {narrow && currentMobileStage && (
+        <div>
+          <div role="tablist" aria-label="Fases" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8 }}>
+            {stages.map((st) => {
+              const on = st.id === currentMobileStage.id;
+              const n = deals.filter((d) => d.stageId === st.id).length;
+              return (
+                <button key={st.id} type="button" role="tab" aria-selected={on} onClick={() => setMobileStage(st.id)}
+                  style={{ ...sans, flex: "none", minHeight: 38, padding: "0 12px", borderRadius: 999, fontSize: 14, fontWeight: 700, cursor: "pointer",
+                    border: `1px solid ${on ? c.boss : c.lineStrong}`, background: on ? c.boss : c.folha, color: on ? c.onBoss : c.ink }}>
+                  {st.name} <span style={{ fontWeight: 400 }}>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
+            {deals.filter((d) => d.stageId === currentMobileStage.id).map((deal) => (
+              <DealCard key={deal.id} deal={deal} onOpen={() => setOpenDeal(deal)} />
+            ))}
+            {!deals.some((d) => d.stageId === currentMobileStage.id) && (
+              <div style={{ ...sans, fontSize: 14.5, color: c.mist, padding: "16px 0" }}>Nenhum negócio nesta fase.</div>
+            )}
+            <button onClick={() => setAddingToStage(currentMobileStage.id)} style={{ ...btnGhost, justifyContent: "center", minHeight: 44 }}>
+              <Plus size={14} /> Negócio em {currentMobileStage.name}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!narrow && <div style={{ display: "flex", gap: 14, overflowX: "auto", paddingBottom: 12 }}>
         {stages.map((stage) => {
           const stageDeals = deals.filter((d) => d.stageId === stage.id);
           const total = stageDeals.reduce((sum, d) => sum + (d.value || 0), 0);
@@ -1334,7 +1588,7 @@ function PipelineView({ brand, session }) {
           );
         })}
         <AddStageColumn onAdd={(name) => createStage.mutate({ name, position: stages.length })} />
-      </div>
+      </div>}
 
       {addingToStage && (
         <NewDealModal
@@ -1349,11 +1603,12 @@ function PipelineView({ brand, session }) {
 
       {openDeal && (
         <DealDrawer
-          deal={deals.find((d) => d.id === openDeal.id) || openDeal}
+          deal={allDeals.find((d) => d.id === openDeal.id) || openDeal}
           stages={stages}
           pipelineId={pipeline.id}
           brandId={brand.id}
           session={session}
+          onOpenContact={onOpenContact}
           onClose={() => setOpenDeal(null)}
         />
       )}
@@ -1408,24 +1663,31 @@ function PipelineView({ brand, session }) {
    MÓDULO
 --------------------------------------------------------- */
 export default function CrmModule({ brand, onBack, session }) {
-  const [tab, setTab] = useUrlState("aba", "pipeline");
+  const [tab, setTab] = useUrlState("aba", "contactos");
+  // Do pipeline para a ficha: o contacto vai para o endereço e o separador muda.
+  const openContact = (contactId) => {
+    if (!contactId) return;
+    setParams({ contacto: contactId }, { push: true });
+    setTab("contactos");
+  };
 
   return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1080 }}>
+    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1180 }}>
       <button onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 16 }}>
         <ArrowLeft size={14} /> {brand.name}
       </button>
-      <Eyebrow>CRM</Eyebrow>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
-        <h1 style={{ ...display, fontSize: 27,  color: c.ink, margin: 0 }}>Contactos &amp; Pipeline</h1>
-        <div style={{ display: "flex", gap: 2, background: c.paper, borderRadius: 6, padding: 3 }}>
-          {[{ key: "pipeline", label: "Pipeline" }, { key: "contactos", label: "Contactos" }, { key: "tags", label: "Tags" }].map((t) => (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
+        <h1 style={{ ...display, fontSize: 27, color: c.ink, margin: 0 }}>CRM</h1>
+        <div role="tablist" aria-label="CRM" style={{ display: "flex", gap: 2, background: c.paper, borderRadius: 6, padding: 3 }}>
+          {[{ key: "contactos", label: "Contactos" }, { key: "pipeline", label: "Pipeline" }, { key: "tags", label: "Tags" }].map((t) => (
             <button
               key={t.key}
-              onClick={() => setTab(t.key)}
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => { if (t.key !== "contactos") setParams({ contacto: null, lista: null }); setTab(t.key); }}
               style={{
-                ...sans, fontSize: 14, fontWeight: 600, padding: "7px 14px", borderRadius: 7, border: "none", cursor: "pointer",
-                color: tab === t.key ? "#fff" : c.mist, background: tab === t.key ? c.boss : "transparent",
+                ...sans, fontSize: 14, fontWeight: 600, minHeight: 36, padding: "0 16px", borderRadius: 6, border: "none", cursor: "pointer",
+                color: tab === t.key ? c.onBoss : c.mist, background: tab === t.key ? c.boss : "transparent",
               }}
             >
               {t.label}
@@ -1434,7 +1696,7 @@ export default function CrmModule({ brand, onBack, session }) {
         </div>
       </div>
 
-      {tab === "pipeline" && <PipelineView brand={brand} session={session} />}
+      {tab === "pipeline" && <PipelineView brand={brand} session={session} onOpenContact={openContact} />}
       {tab === "contactos" && <ContactsView brand={brand} session={session} />}
       {tab === "tags" && <TagsView brand={brand} />}
     </div>

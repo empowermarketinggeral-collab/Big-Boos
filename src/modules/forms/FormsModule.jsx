@@ -5,7 +5,9 @@ import { supabase } from "../../lib/supabaseClient.js";
 import { useUrlState } from "../../shared/urlState.js";
 import FormResponses from "./FormResponses.jsx";
 import { c, sans, serif, Eyebrow, Modal, inputStyle, btnPrimary, btnGhost, PAGE_FONT_OPTIONS, PAGE_COLOR_SWATCHES, DEFAULT_PAGE_STYLE, display } from "../../shared/theme.jsx";
-import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, FileText, HelpCircle, Link2, CheckCircle2, Upload } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, FileText, HelpCircle, Link2, CheckCircle2, Upload, ShoppingBag, Globe } from "lucide-react";
+import LeadIntakeModal from "../crm/LeadIntakeModal.jsx";
+import HotmartModal from "../crm/HotmartModal.jsx";
 
 /* ---------------------------------------------------------
    FORMULÁRIOS / QUESTIONÁRIOS / LEAD MAGNETS
@@ -729,12 +731,63 @@ function FormEditor({ brand, form, onBack }) {
 /* ---------------------------------------------------------
    MÓDULO (vista da equipa)
 --------------------------------------------------------- */
-export default function FormsModule({ brand, onBack }) {
+// Números do mês: contactos novos e respostas aos formulários (só leitura).
+function useLeadsMonth(brandId) {
+  return useQuery({
+    queryKey: ["leads_month", brandId],
+    enabled: !!brandId,
+    queryFn: async () => {
+      const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
+      const since = start.toISOString();
+      const [contactsRes, subsRes, hookRes] = await Promise.all([
+        supabase.from("contacts").select("id, source", { count: "exact" }).eq("brand_id", brandId).gte("created_at", since).limit(2000),
+        supabase.from("form_submissions").select("id", { count: "exact", head: true }).eq("brand_id", brandId).gte("submitted_at", since),
+        supabase.from("brand_lead_webhooks").select("enabled").eq("brand_id", brandId).maybeSingle(),
+      ]);
+      const outside = new Set(["landing_page", "google_ads", "meta", "facebook", "site", "make"]);
+      return {
+        newContacts: contactsRes.error ? null : contactsRes.count ?? (contactsRes.data || []).length,
+        responses: subsRes.error ? null : subsRes.count ?? 0,
+        fromOutside: contactsRes.error ? null : (contactsRes.data || []).filter((r) => outside.has(r.source)).length,
+        intakeOn: !!hookRes.data?.enabled,
+      };
+    },
+  });
+}
+
+function MonthStat({ label, value }) {
+  return (
+    <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "12px 16px" }}>
+      <div style={{ ...sans, fontSize: 13.5, color: c.mist }}>{label}</div>
+      <div style={{ ...serif, fontSize: 24, color: c.ink, marginTop: 2 }}>{value ?? "Sem dados"}</div>
+    </div>
+  );
+}
+
+function OutsideRow({ icon: Icon, title, text, action, onClick }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "14px 18px" }}>
+      <div style={{ width: 34, height: 34, borderRadius: 6, background: c.bossSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <Icon size={16} color={c.bossText} strokeWidth={1.8} />
+      </div>
+      <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+        <div style={{ ...serif, fontSize: 15, color: c.ink }}>{title}</div>
+        <div style={{ ...sans, fontSize: 13.5, color: c.mist, marginTop: 2 }}>{text}</div>
+      </div>
+      <button type="button" onClick={onClick} style={btnGhost}>{action}</button>
+    </div>
+  );
+}
+
+export default function FormsModule({ brand, onBack, linkSection = null, canManage = false }) {
   const formsQuery = useForms(brand.id);
   const deleteForm = useDeleteForm(brand.id);
   const [showNew, setShowNew] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [showIntake, setShowIntake] = useState(false);
+  const [showHotmart, setShowHotmart] = useState(false);
+  const month = useLeadsMonth(brand.id).data;
 
   const forms = formsQuery.data || [];
   const open = openId ? forms.find((f) => f.id === openId) : null;
@@ -750,8 +803,19 @@ export default function FormsModule({ brand, onBack }) {
       </button>
 
       <Eyebrow>Formulários</Eyebrow>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-        <h1 style={{ ...display, fontSize: 24, color: c.ink, margin: 0 }}>Formulários</h1>
+      <h1 style={{ ...display, fontSize: 26, color: c.ink, margin: "0 0 6px" }}>Formulários e leads</h1>
+      <div style={{ ...sans, fontSize: 14.5, color: c.mist, marginBottom: 16, maxWidth: 640 }}>
+        Por onde chegam as pessoas novas: os formulários do Big Boss, os sites e anúncios de fora{linkSection ? " e o link na bio" : ""}. Todas entram em Contactos.
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 22 }}>
+        <MonthStat label="Contactos novos este mês" value={month?.newContacts} />
+        <MonthStat label="Respostas aos formulários" value={month?.responses} />
+        <MonthStat label="Vindos de sites e anúncios" value={month?.fromOutside} />
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
+        <h2 style={{ ...serif, fontWeight: 400, fontSize: 20, color: c.ink, margin: 0 }}>Formulários do Big Boss</h2>
         <button onClick={() => setShowNew(true)} style={btnPrimary}>
           <Plus size={14} /> Novo formulário
         </button>
@@ -784,6 +848,23 @@ export default function FormsModule({ brand, onBack }) {
           <div style={{ ...sans, fontSize: 14.5, color: c.mistLight, textAlign: "center", padding: "40px 0" }}>Ainda não há formulários.</div>
         )}
       </div>
+
+      {canManage && (
+        <>
+          <h2 style={{ ...serif, fontWeight: 400, fontSize: 20, color: c.ink, margin: "28px 0 10px" }}>De fora (sites e anúncios)</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <OutsideRow icon={Globe} title="Landing pages, Google Ads e Meta"
+              text={month?.intakeOn ? "Ligado. Cada pessoa que preenche lá fora entra nos Contactos com as tags escolhidas." : "Ainda não ligado. Um endereço para colar no site, no Google Ads ou no Make (Meta)."}
+              action={month?.intakeOn ? "Ver ligação" : "Ligar"} onClick={() => setShowIntake(true)} />
+            <OutsideRow icon={ShoppingBag} title="Hotmart" text="Compras, carrinhos e reembolsos entram como tags na ficha." action="Abrir" onClick={() => setShowHotmart(true)} />
+          </div>
+        </>
+      )}
+
+      {linkSection}
+
+      {showIntake && <LeadIntakeModal brand={brand} onClose={() => setShowIntake(false)} />}
+      {showHotmart && <HotmartModal brand={brand} onClose={() => setShowHotmart(false)} />}
 
       {showNew && <NewFormModal brandId={brand.id} onClose={() => setShowNew(false)} onCreated={(created) => { setShowNew(false); setOpenId(created.id); }} />}
 
