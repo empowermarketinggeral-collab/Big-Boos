@@ -21,14 +21,15 @@ export const BRAND_AREAS = [
     key: "marca", label: "Marca e Estratégia",
     modules: [{ key: "plano", label: "Estratégia" }, { key: "brand-book", label: "Identidade" }, { key: "criativos", label: "Criativos" }, { key: "dashboards", label: "Resultados" }],
   },
-  { key: "faturacao", label: "Contrato e faturação", modules: [{ key: "contratos", label: "Contrato" }, { key: "billing", label: "Faturação" }] },
+  { key: "faturacao", label: "Contrato e faturação", modules: [{ key: "contratos", label: "Contrato e faturação" }] },
 ];
 
 // Módulos que saíram do menu mas cujos links ainda abrem.
 // WhatsApp, Email e SMS (com modelos, perguntas e custos) abrem-se a partir de
 // Comunicação → Canais e saldo.
 // Stories, Roteiros, Aniversários e Social Media juntaram-se em Conteúdo (parte 6).
-const LEGACY_AREA = { social: "conteudo", "cronograma-conteudos": "conteudo", stories: "conteudo", roteiros: "conteudo", aniversarios: "conteudo", whatsapp: "comunicacao", email: "comunicacao", sms: "comunicacao" };
+// Faturação passou a separador de Contrato e faturação (parte 7).
+const LEGACY_AREA = { social: "conteudo", "cronograma-conteudos": "conteudo", stories: "conteudo", roteiros: "conteudo", aniversarios: "conteudo", billing: "faturacao", whatsapp: "comunicacao", email: "comunicacao", sms: "comunicacao" };
 
 // Separadores novos que substituem módulos antigos: a escolha já feita em
 // "O que a cliente vê" para os antigos continua a valer.
@@ -37,6 +38,7 @@ const MODULE_ALIASES = {
   campanhas: ["campanhas", "whatsapp", "email", "sms"],
   canais: ["canais", "whatsapp", "email", "sms"],
   conteudos: ["conteudos", "stories", "roteiros", "aniversarios", "social", "cronograma-conteudos"],
+  contratos: ["contratos", "billing"],
 };
 
 // Sem escolha feita em "O que este cliente vê", a cliente não vê CRM nem Automações.

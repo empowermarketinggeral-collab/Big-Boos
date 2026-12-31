@@ -74,7 +74,7 @@ function useImportMap(brandId) {
       if (error) throw error;
 
       // Prioridades → fases. A mesma prioridade (mesmo título) atualiza a fase e mantém as tarefas feitas.
-      const { data: existing } = await supabase.from("action_plans").select("id, title, goals").eq("brand_id", brandId);
+      const { data: existing } = await supabase.from("action_plans").select("id, title, goals, details").eq("brand_id", brandId);
       const byTitle = new Map((existing || []).map((p) => [String(p.title).trim().toLowerCase(), p]));
       const items = arr(data.prioridades?.items || data.prioridades);
       for (const [i, p] of items.entries()) {
@@ -85,7 +85,9 @@ function useImportMap(brandId) {
         if (found) {
           const known = new Set(arr(found.goals).map((g) => String(g.description || "").trim().toLowerCase()));
           const added = arr(p.tarefas).filter((t) => !known.has(String(t).trim().toLowerCase())).map((t) => ({ description: String(t), completed: false }));
-          const { error: upErr } = await supabase.from("action_plans").update({ details, growth_map_id: map.id, sort_order: ordem, description: p.resolve || null, goals: [...arr(found.goals), ...added] }).eq("id", found.id);
+          // O valor atual do indicador é escrito pela equipa: reimportar não o apaga.
+          const keep = found.details?.atual != null ? { atual: found.details.atual } : {};
+          const { error: upErr } = await supabase.from("action_plans").update({ details: { ...details, ...keep }, growth_map_id: map.id, sort_order: ordem, description: p.resolve || null, goals: [...arr(found.goals), ...added] }).eq("id", found.id);
           if (upErr) throw upErr;
         } else {
           const { error: insErr } = await supabase.from("action_plans").insert({
@@ -112,6 +114,10 @@ function usePhaseWrite(brandId) {
   return {
     saveGoals: useMutation({
       mutationFn: async ({ id, goals }) => { const { error } = await supabase.from("action_plans").update({ goals }).eq("id", id); if (error) throw error; },
+      onSuccess: refresh,
+    }),
+    saveDetails: useMutation({
+      mutationFn: async ({ id, details }) => { const { error } = await supabase.from("action_plans").update({ details }).eq("id", id); if (error) throw error; },
       onSuccess: refresh,
     }),
     add: useMutation({
@@ -394,6 +400,10 @@ function PhaseCard({ phase, canManage, write }) {
   const goals = phase.goals;
   const done = goals.filter((g) => g.completed).length;
   const d = phase.details || {};
+  // "40 marcações" → 40; "45 €" → 45. Sem número na meta, não há barra.
+  const firstNum = (v) => { const m = String(v ?? "").replace(/\s/g, "").replace(",", ".").match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
+  const metaNum = firstNum(d.meta);
+  const atualNum = d.atual != null && d.atual !== "" ? firstNum(d.atual) : null;
   const save = (next) => write.saveGoals.mutate({ id: phase.id, goals: next });
   const toggle = (i) => save(goals.map((g, idx) => (idx === i ? { ...g, completed: !g.completed } : g)));
   const add = () => {
@@ -414,6 +424,24 @@ function PhaseCard({ phase, canManage, write }) {
         <div style={{ ...grid(12), marginTop: 12 }}>
           {d.indicador && <div><div style={label}>Indicador</div><div style={{ ...sans, fontSize: 14, color: c.ink }}>{d.indicador}</div></div>}
           {d.meta && <div><div style={label}>Meta</div><div style={{ ...sans, fontSize: 14, color: c.ink }}>{d.meta}</div></div>}
+          <div>
+            <div style={label}>Valor atual</div>
+            {canManage ? (
+              <input
+                key={String(d.atual ?? "")}
+                defaultValue={d.atual ?? ""}
+                placeholder="Ex.: 23"
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== String(d.atual ?? "")) write.saveDetails.mutate({ id: phase.id, details: { ...d, atual: v || null } }); }}
+                style={{ ...inputStyle, maxWidth: 160 }}
+              />
+            ) : <div style={{ ...sans, fontSize: 14, color: c.ink }}>{d.atual ?? "Por medir"}</div>}
+          </div>
+        </div>
+      )}
+      {metaNum > 0 && atualNum != null && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ ...sans, fontSize: 13.5, color: c.ink, marginBottom: 4 }}>{d.atual} de {d.meta}</div>
+          <Bar value={Math.min(atualNum, metaNum)} max={metaNum} height={6} />
         </div>
       )}
       <div style={{ ...label, margin: "14px 0 6px" }}>Tarefas {done}/{goals.length}</div>

@@ -31,7 +31,7 @@ const FIXTURES = {
   profiles: [{ id: USER_ID, name: "Ana Silva", email: "ana@empower.pt", role: "admin_geral", agency_id: AGENCY_ID, brand_ids: [], avatar_url: null }],
   agencies: [{ id: AGENCY_ID, name: "Empower Marketing", is_root: true }],
   brands: [
-    { id: B1, agency_id: AGENCY_ID, name: "Clínica Aurora", logo_url: null, goal: "Encher a agenda de segunda a sexta com clientes novas.", category: "estetica", status: "green", contract_scope: "Gestão de redes e CRM", brand_book: {}, enabled_modules: [], booking_slug: "aurora" },
+    { id: B1, agency_id: AGENCY_ID, name: "Clínica Aurora", logo_url: null, goal: "Encher a agenda de segunda a sexta com clientes novas.", category: "estetica", status: "green", contract_scope: "Gestão de redes e CRM", brand_book: { colors: [{ hex: "#8F5A66", name: "Rosa Aurora", role: "accent" }, { hex: "#FBF7F4", name: "Creme", role: "background" }, { hex: "#3A2E32", name: "Tinta", role: "ink" }, "#C9A46A"], typography: { heading: "Playfair Display", body: "Jost" }, textures: ["Papel de algodão", "Linhas finas douradas"], guidelines: "", voice: { tone: "Próxima e calma. Trata por tu nas redes e por você nas páginas de marcação e na app.", use: "momento, cuidar, tempo, à tua medida", avoid: "barato, promoção relâmpago, perfeição" } }, booking_style: { accentColor: "#8F5A66", font: "Inter" }, enabled_modules: [], booking_slug: "aurora" },
     { id: B2, agency_id: AGENCY_ID, name: "WingCare", logo_url: null, goal: "Captar alunas para as formações e vender dermocosmética.", category: "estetica", status: "yellow", contract_scope: "CRM e automações", brand_book: {}, enabled_modules: [], booking_slug: null },
     { id: B3, agency_id: AGENCY_ID, name: "Barbearia Nobre", logo_url: null, goal: "Mais marcações online e menos faltas.", category: "barbearia", status: "red", contract_scope: "Agendamento e SMS", brand_book: {}, enabled_modules: [], booking_slug: null },
   ],
@@ -173,6 +173,10 @@ const FIXTURES = {
     { id: "ct6", brand_id: B1, type: "carrossel", platform: ["instagram"], title: "Como preparar a pele para o verão", approval_status: "producing", scheduled_date: day(8), plan_month: day(8).slice(0, 8) + "01", plan_week: null, script: "Slide 1: pergunta. Slide 2 a 5: um passo por slide.", script_status: "pending", sent_for_approval_at: iso(-2), media_urls: [], caption: "", created_at: iso(-1) },
     { id: "ct7", brand_id: B1, type: "post", platform: ["instagram", "facebook"], title: "Testemunho da Rita", approval_status: "scheduled", scheduled_date: day(1), scheduled_time: "12:30:00", metricool_status: "scheduled", media_urls: [MOCK_IMG("«Voltei a gostar da minha pele»", "lavenderblush")], caption: "Obrigada, Rita.", created_at: iso(-6) },
     { id: "ct8", brand_id: B1, type: "post", platform: ["instagram"], title: "Dia da mãe: vale oferta", approval_status: "published", scheduled_date: day(-4), media_urls: [MOCK_IMG("Vale oferta", "beige")], caption: "Ofereça tempo.", created_at: iso(-12) },
+  ],
+  brand_agreements: [{ brand_id: B1, service: "Gestão de redes e Agendamento", includes: ["12 publicações por mês (posts, carrosséis e reels)", "Stories 5 dias por semana", "Plano do mês e relatório de resultados", "Uma reunião por mês"], excludes: "Anúncios pagos (orçamento à parte), sessões fotográficas.", price_cents: 45000, period: "mes", start_date: "2026-01-01", renew_date: "2026-12-31", notes: null }],
+  brand_monthly_reports: [
+    { id: "rep1", brand_id: B1, month: day(0).slice(0, 8) + "01", goal_value: 23, social: { reach: 18400, views: 42100, followers: 312, interactions: 2870, bestPosts: [{ type: "Reel", title: "Antes e depois: coloração", stat: "8 400 visualizações, 52 guardaram" }, { type: "Carrossel", title: "5 erros na manicure em casa", stat: "3 100 pessoas, 210 guardaram" }], bestTimes: "Terças e quintas, das 18:00 às 20:00.", audience: "88% mulheres, sobretudo dos 25 aos 44 anos, de Lisboa." }, business: null, reading: "As manhãs começaram a encher: mais 9 marcações do que no mês anterior, quase todas vindas da campanha por WhatsApp.", next_steps: [{ text: "Lançar o pack das manhãs na app", done: true }, { text: "Pedir 5 testemunhos por WhatsApp", done: false }], sent_at: null, updated_at: iso(-1) },
   ],
   content_comments: [
     { id: "cc1", brand_id: B1, content_id: "ct4", author_kind: "client", author_name: "Ana Ferreira", body: "Aqui deve dizer 15%.", pin: { media: 0, x: 0.5, y: 0.45, n: 1 }, created_at: iso(-1) },
@@ -316,6 +320,8 @@ export const supabase = {
       const band = (form?.result_bands || []).find((b) => score >= b.min && score <= b.max) || null;
       return Promise.resolve({ data: { submissionId: "sub-demo", score, band }, error: null });
     }
+    if (name === "brand_month_stats") return Promise.resolve({ data: { visits: 214, visitsPrev: 196, noShows: 11, noShowsPrev: 14, revenue: 9840, revenuePrev: 9190, leads: 63, leadsPrev: 53 }, error: null });
+    if (name === "brand_report_send") { const r = FIXTURES.brand_monthly_reports[0]; r.sent_at = new Date().toISOString(); return Promise.resolve({ data: r, error: null }); }
     if (name === "booking_public_page") return Promise.resolve({ data: args.p_slug === "aurora" ? PUBLIC_PAGE : null, error: null });
     if (name === "client_portal_data") return Promise.resolve({ data: PORTAL, error: null });
     if (name === "client_referral_data") return Promise.resolve({ data: REFERRAL, error: null });
