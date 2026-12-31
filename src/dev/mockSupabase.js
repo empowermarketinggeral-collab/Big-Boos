@@ -71,10 +71,23 @@ const FIXTURES = {
       created_at: iso(-0.02), brands: { name: "Clínica Aurora" },
     },
   ],
+  whatsapp_conversations: [
+    { id: "wc1", brand_id: B1, last_inbound_at: iso(-0.1), read_at: null },
+    { id: "wc2", brand_id: B1, last_inbound_at: iso(-0.2), read_at: iso(-0.5) },
+    { id: "wc3", brand_id: B1, last_inbound_at: iso(-1), read_at: iso(-0.9) },
+    { id: "wc4", brand_id: B3, last_inbound_at: iso(-0.05), read_at: null },
+  ],
+  creative_options: [{ id: "co1", brand_id: B2, status: "sent" }],
+  twilio_account_health: [{ brand_id: B3, status: "suspended" }],
+  booking_appointments: [
+    { id: "ba1", brand_id: B1, starts_at: new Date(new Date().setHours(10, 0, 0, 0)).toISOString(), customer_name: "Joana Pires", status: "confirmed", booking_services: { name: "Limpeza de pele" }, booking_staff: { name: "Ana" } },
+    { id: "ba2", brand_id: B1, starts_at: new Date(new Date().setHours(11, 30, 0, 0)).toISOString(), customer_name: "Rita Gomes", status: "confirmed", booking_services: { name: "Verniz gel" }, booking_staff: { name: "Sofia" } },
+  ],
+  action_plans: [{ id: "ap1", brand_id: B1, title: "Encher as manhãs de semana", status: "active", sort_order: 1, goals: [{ description: "a", completed: true }, { description: "b", completed: true }, { description: "c", completed: false }, { description: "d", completed: false }], created_at: iso(-10) }],
   contents: [
     { id: "ct1", brand_id: B1, type: "reel", platform: ["instagram"], title: "Antes e depois: limpeza de pele", approval_status: "pending", scheduled_date: day(3), client_note: null, media_urls: [], caption: "Resultado real, sem filtros.", created_at: iso(-2) },
     { id: "ct2", brand_id: B1, type: "carrossel", platform: ["instagram", "facebook"], title: "5 erros de pedicure", approval_status: "pending", scheduled_date: day(5), client_note: null, media_urls: [], caption: "Guarda para a próxima marcação.", created_at: iso(-3) },
-    { id: "ct3", brand_id: B1, type: "post", platform: ["facebook"], title: "Nova linha Podocare", approval_status: "approved", scheduled_date: day(7), client_note: null, media_urls: [], caption: "Já disponível.", created_at: iso(-5) },
+    { id: "ct3", brand_id: B1, type: "post", platform: ["facebook"], title: "Nova linha Podocare", approval_status: "approved", scheduled_date: day(0), client_note: null, media_urls: [], caption: "Já disponível.", created_at: iso(-5) },
   ],
   scripts: [
     { id: "sc1", brand_id: B1, title: "Roteiro: bastidores da formação", content: "Cena 1: chegada das alunas.", status: "pending", client_note: null, created_at: iso(-1) },
