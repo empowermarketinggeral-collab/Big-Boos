@@ -39,6 +39,7 @@ import BrandLogo from "./design/BrandLogo.jsx";
 import ApprovalSeal from "./design/ApprovalSeal.jsx";
 import { setParams, useUrlState } from "./shared/urlState.js";
 import { TeamModule, SetPasswordScreen } from "./modules/team/TeamModule.jsx";
+import { useTwoStepGate } from "./modules/team/TwoStep.jsx";
 import BrandHome from "./modules/home/BrandHome.jsx";
 import AgencyToday from "./modules/home/AgencyToday.jsx";
 import { BrandRuler, AreaTabs, MobileBar, AREA_ICONS, openArea, useAreaBadges } from "./modules/home/BrandNav.jsx";
@@ -9867,6 +9868,7 @@ function BigBossPrototypeInner() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  const twoStepScreen = useTwoStepGate(authChecked ? session : null, FONTS);
   const brandsQuery = useBrands(authChecked && !!session && !session.profileMissing);
   const addBrandMutation = useAddBrand();
   const brands = brandsQuery.data || [];
@@ -9960,6 +9962,9 @@ function BigBossPrototypeInner() {
       </div>
     );
   }
+
+  // Código em 2 passos: pede-o (ou obriga a ativá-lo) antes de abrir o Big Boss.
+  if (twoStepScreen) return twoStepScreen;
 
   const logout = () => {
     supabase.auth.signOut();
