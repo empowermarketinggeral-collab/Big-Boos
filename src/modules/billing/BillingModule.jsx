@@ -144,7 +144,7 @@ function useDeleteItem(brandId) {
 /* ---------------------------------------------------------
    SUBSCRIÇÃO
 --------------------------------------------------------- */
-function SubscriptionCard({ brandId, isClient }) {
+export function SubscriptionCard({ brandId, isClient }) {
   const subQuery = useSubscription(brandId);
   const plansQuery = usePlans();
   const checkout = useCheckout(brandId);
@@ -378,7 +378,7 @@ function InvoiceEditor({ brandId, invoice, onBack, isClient }) {
   );
 }
 
-function InvoicesPanel({ brandId, isClient }) {
+export function InvoicesPanel({ brandId, isClient }) {
   const invoicesQuery = useInvoices(brandId);
   const createInvoice = useCreateInvoice(brandId);
   const deleteInvoice = useDeleteInvoice(brandId);

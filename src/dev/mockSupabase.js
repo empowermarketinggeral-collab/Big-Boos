@@ -16,6 +16,10 @@ const iso = (days = 0) => new Date(now.getTime() + days * 86400000).toISOString(
 // Dia relativo a hoje, a uma hora certa (hora do aparelho).
 const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d.toISOString(); };
 const day = (days = 0) => iso(days).slice(0, 10);
+// Imagem de exemplo (SVG) para os conteúdos da demonstração.
+const MOCK_IMG = (text, color) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="${color}"/><text x="400" y="500" font-family="serif" font-size="54" text-anchor="middle" fill="black">${text}</text></svg>`)}`;
+// Segunda-feira da semana de hoje (+n semanas), AAAA-MM-DD.
+const MONDAY = (n = 0) => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + n * 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 const REFERRAL_CONTENT = {"kicker": "Dreams Studio", "title": "Amigas Dreams", "titleHighlight": "Dreams", "lead": "A beleza começa por ouvir. E passa de amiga para amiga.", "intro": "Cada amiga que vier pela primeira vez por indicação tua dá-te um mimo. E ela também recebe o dela.", "goal": 3, "progressLabel": "As tuas amigas", "progressMessages": ["Falta 1 amiga para o teu spa de mãos com parafina.", "Já tens o teu spa de mãos guardado. Mais 1 amiga e ganhas a consulta de visagismo + hidratação.", "Mais 1 amiga e passas a Cliente VIP Dreams.", "És Cliente VIP Dreams. Obrigada por partilhares o Studio."], "pendingMessage": "{{n}} amiga(s) já marcou. Conta quando fizer o primeiro serviço de cabelo.", "ladderTitle": "A escada", "ladderLead": "Quanto mais partilhas, mais te mimamos.", "ladder": [{"label": "1.ª amiga", "title": "Spa de mãos com hidratação de parafina", "text": "Mãos macias, unhas cuidadas e um momento só teu."}, {"label": "2.ª amiga", "title": "Consulta de visagismo + hidratação ao cabelo", "text": "Olhamos para o teu rosto e os teus traços para perceber o que te valoriza."}, {"label": "3.ª amiga e seguintes", "title": "Passas a Cliente VIP Dreams", "permanent": true, "bullets": ["Tratamento de reconstrução oferecido em cada cor, madeixas ou balayage", "Finalização premium oferecida quando subires de serviço", "Consulta de visagismo sempre que quiseres mudar", "Vagas reservadas às sextas, sábados e em dezembro", "Mimo de aniversário: hidratação + spa de mãos"]}], "friendRewardTitle": "A tua amiga recebe", "friendReward": {"title": "Mini consulta de visagismo + hidratação", "text": "Na primeira visita de cabelo, por nossa conta. Só tem de dizer o teu nome ao marcar."}, "stepsTitle": "Como funciona", "steps": ["Envia à tua amiga a mensagem pronta, aqui em baixo.", "Ela marca a primeira visita de cabelo e diz que vem da tua parte.", "Quando ela fizer o primeiro serviço, o teu mimo fica guardado aqui na app."], "messageTitle": "Mensagem pronta", "message": "Olá! A {{nome}} recomendou-te o Dreams Studio (Rua de Cervantes 587, Porto). Na tua primeira visita de cabelo, a mini consulta de visagismo e a hidratação são por nossa conta. Marca aqui e diz que vens da parte da {{nome}}: {{link}}", "rulesTitle": "As regras, em poucas palavras", "rules": ["A amiga conta quando faz o primeiro serviço de cabelo — marcar ainda não chega.", "Válido só para amigas que nunca vieram ao Dreams Studio.", "Cada mimo é usado numa visita com serviço de cabelo, até 90 dias depois.", "Os mimos são serviços oferecidos: não se trocam por dinheiro nem descontos."], "footer": ["Patrícia Melo · cabeleireira — @dreams.studio", "Rua de Cervantes 587, 4050-188 Porto"], "instagramUrl": "https://www.instagram.com/dreams.studio/", "bookingBanner": "Vens da parte da {{nome}}. Na tua primeira visita de cabelo, a mini consulta de visagismo e a hidratação são por nossa conta.", "homeCardText": "Partilha o Studio com as tuas amigas e ganha mimos.", "qualifyingCategory": "Cabelo", "rewardValidityDays": 90};
 const REFERRAL = {
@@ -27,7 +31,7 @@ const FIXTURES = {
   profiles: [{ id: USER_ID, name: "Ana Silva", email: "ana@empower.pt", role: "admin_geral", agency_id: AGENCY_ID, brand_ids: [], avatar_url: null }],
   agencies: [{ id: AGENCY_ID, name: "Empower Marketing", is_root: true }],
   brands: [
-    { id: B1, agency_id: AGENCY_ID, name: "Clínica Aurora", logo_url: null, goal: "Encher a agenda de segunda a sexta com clientes novas.", category: "estetica", status: "green", contract_scope: "Gestão de redes e CRM", brand_book: {}, enabled_modules: [], booking_slug: "aurora" },
+    { id: B1, agency_id: AGENCY_ID, name: "Clínica Aurora", logo_url: null, goal: "Encher a agenda de segunda a sexta com clientes novas.", category: "estetica", status: "green", contract_scope: "Gestão de redes e CRM", brand_book: { colors: [{ hex: "#8F5A66", name: "Rosa Aurora", role: "accent" }, { hex: "#FBF7F4", name: "Creme", role: "background" }, { hex: "#3A2E32", name: "Tinta", role: "ink" }, "#C9A46A"], typography: { heading: "Playfair Display", body: "Jost" }, textures: ["Papel de algodão", "Linhas finas douradas"], guidelines: "", voice: { tone: "Próxima e calma. Trata por tu nas redes e por você nas páginas de marcação e na app.", use: "momento, cuidar, tempo, à tua medida", avoid: "barato, promoção relâmpago, perfeição" } }, booking_style: { accentColor: "#8F5A66", font: "Inter" }, enabled_modules: [], booking_slug: "aurora" },
     { id: B2, agency_id: AGENCY_ID, name: "WingCare", logo_url: null, goal: "Captar alunas para as formações e vender dermocosmética.", category: "estetica", status: "yellow", contract_scope: "CRM e automações", brand_book: {}, enabled_modules: [], booking_slug: null },
     { id: B3, agency_id: AGENCY_ID, name: "Barbearia Nobre", logo_url: null, goal: "Mais marcações online e menos faltas.", category: "barbearia", status: "red", contract_scope: "Agendamento e SMS", brand_book: {}, enabled_modules: [], booking_slug: null },
   ],
@@ -161,10 +165,29 @@ const FIXTURES = {
   booking_payment_settings: [{ brand_id: B1, enabled: true, percentage: 50, scope: "new_customers", exempt_tag_id: null }],
   action_plans: [{ id: "ap1", brand_id: B1, title: "Encher as manhãs de semana", status: "active", sort_order: 1, goals: [{ description: "a", completed: true }, { description: "b", completed: true }, { description: "c", completed: false }, { description: "d", completed: false }], created_at: iso(-10) }],
   contents: [
-    { id: "ct1", brand_id: B1, type: "reel", platform: ["instagram"], title: "Antes e depois: limpeza de pele", approval_status: "pending", scheduled_date: day(3), client_note: null, media_urls: [], caption: "Resultado real, sem filtros.", created_at: iso(-2) },
-    { id: "ct2", brand_id: B1, type: "carrossel", platform: ["instagram", "facebook"], title: "5 erros de pedicure", approval_status: "pending", scheduled_date: day(5), client_note: null, media_urls: [], caption: "Guarda para a próxima marcação.", created_at: iso(-3) },
-    { id: "ct3", brand_id: B1, type: "post", platform: ["facebook"], title: "Nova linha Podocare", approval_status: "approved", scheduled_date: day(0), client_note: null, media_urls: [], caption: "Já disponível.", created_at: iso(-5) },
+    { id: "ct1", brand_id: B1, type: "reel", platform: ["instagram"], title: "Antes e depois: limpeza de pele", approval_status: "pending", scheduled_date: day(3), scheduled_time: "18:00:00", client_note: null, media_urls: [], caption: "Resultado real, sem filtros.", script: "Abre com a cara da cliente antes, sem dizer nada.\nCorte para o depois, à luz da janela.\nTexto no ecrã: 45 minutos.\nFecha com: marca a tua no link da bio.", script_status: null, plan_month: day(0).slice(0, 8) + "01", plan_week: null, sent_for_approval_at: iso(-1), created_at: iso(-2) },
+    { id: "ct2", brand_id: B1, type: "carrossel", platform: ["instagram", "facebook"], title: "5 erros de pedicure", approval_status: "pending", scheduled_date: day(5), client_note: null, media_urls: [MOCK_IMG("1. Cortar curto", "lavender"), MOCK_IMG("2. Lixar a seco", "mistyrose"), MOCK_IMG("3. Esquecer o calcanhar", "honeydew")], caption: "Guarda para a próxima marcação.", sent_for_approval_at: iso(-3), created_at: iso(-3) },
+    { id: "ct3", brand_id: B1, type: "post", platform: ["facebook"], title: "Nova linha Podocare", approval_status: "approved", scheduled_date: day(0), client_note: null, media_urls: [MOCK_IMG("Podocare", "lightcyan")], caption: "Já disponível.", created_at: iso(-5) },
+    { id: "ct4", brand_id: B1, type: "post", platform: ["instagram"], title: "Manhãs com 15% até às 12h", approval_status: "rejected", scheduled_date: day(2), client_note: "O preço está errado: é 15%, não 20%.", decided_by_name: "Ana Ferreira", media_urls: [MOCK_IMG("Manhãs -20%", "papayawhip")], caption: "Marque de manhã e poupe.", created_at: iso(-4) },
+    { id: "ct5", brand_id: B1, type: "reel", platform: ["instagram", "tiktok"], title: "Um dia na clínica", approval_status: "idea", scheduled_date: null, plan_month: day(0).slice(0, 8) + "01", plan_week: 3, script: "", media_urls: [], caption: "", created_at: iso(-1) },
+    { id: "ct6", brand_id: B1, type: "carrossel", platform: ["instagram"], title: "Como preparar a pele para o verão", approval_status: "producing", scheduled_date: day(8), plan_month: day(8).slice(0, 8) + "01", plan_week: null, script: "Slide 1: pergunta. Slide 2 a 5: um passo por slide.", script_status: "pending", sent_for_approval_at: iso(-2), media_urls: [], caption: "", created_at: iso(-1) },
+    { id: "ct7", brand_id: B1, type: "post", platform: ["instagram", "facebook"], title: "Testemunho da Rita", approval_status: "scheduled", scheduled_date: day(1), scheduled_time: "12:30:00", metricool_status: "scheduled", media_urls: [MOCK_IMG("«Voltei a gostar da minha pele»", "lavenderblush")], caption: "Obrigada, Rita.", created_at: iso(-6) },
+    { id: "ct8", brand_id: B1, type: "post", platform: ["instagram"], title: "Dia da mãe: vale oferta", approval_status: "published", scheduled_date: day(-4), media_urls: [MOCK_IMG("Vale oferta", "beige")], caption: "Ofereça tempo.", created_at: iso(-12) },
   ],
+  brand_agreements: [{ brand_id: B1, service: "Gestão de redes e Agendamento", includes: ["12 publicações por mês (posts, carrosséis e reels)", "Stories 5 dias por semana", "Plano do mês e relatório de resultados", "Uma reunião por mês"], excludes: "Anúncios pagos (orçamento à parte), sessões fotográficas.", price_cents: 45000, period: "mes", start_date: "2026-01-01", renew_date: "2026-12-31", notes: null }],
+  brand_monthly_reports: [
+    { id: "rep1", brand_id: B1, month: day(0).slice(0, 8) + "01", goal_value: 23, social: { reach: 18400, views: 42100, followers: 312, interactions: 2870, bestPosts: [{ type: "Reel", title: "Antes e depois: coloração", stat: "8 400 visualizações, 52 guardaram" }, { type: "Carrossel", title: "5 erros na manicure em casa", stat: "3 100 pessoas, 210 guardaram" }], bestTimes: "Terças e quintas, das 18:00 às 20:00.", audience: "88% mulheres, sobretudo dos 25 aos 44 anos, de Lisboa." }, business: null, reading: "As manhãs começaram a encher: mais 9 marcações do que no mês anterior, quase todas vindas da campanha por WhatsApp.", next_steps: [{ text: "Lançar o pack das manhãs na app", done: true }, { text: "Pedir 5 testemunhos por WhatsApp", done: false }], sent_at: null, updated_at: iso(-1) },
+  ],
+  content_comments: [
+    { id: "cc1", brand_id: B1, content_id: "ct4", author_kind: "client", author_name: "Ana Ferreira", body: "Aqui deve dizer 15%.", pin: { media: 0, x: 0.5, y: 0.45, n: 1 }, created_at: iso(-1) },
+    { id: "cc2", brand_id: B1, content_id: "ct4", author_kind: "team", author_name: "Ana Silva", body: "Corrijo hoje.", pin: null, created_at: iso(0) },
+  ],
+  content_settings: [{ brand_id: B1, approver_name: "Ana Ferreira", approver_phone: "912345678", link_approval: true, scripts_need_approval: true, remind_after_days: 2, auto_schedule: true, default_time: "18:00:00", content_types: ["post", "carrossel", "reel", "stories"], networks: ["instagram", "facebook", "tiktok", "linkedin"], metricool_user_id: "123456", metricool_blog_id: "98765", metricool_blog_name: "Clínica Aurora", metricool_networks: ["instagram", "facebook", "tiktok"], metricool_connected_at: iso(-20) }],
+  content_share_links: [{ brand_id: B1, token: "demo-aprovar-token-aurora-0123456789abcdef", created_at: iso(-20) }],
+  content_month_plans: [{ id: "mp1", brand_id: B1, month: day(0).slice(0, 8) + "01", objective: "Encher as manhãs de semana", goal: "20 marcações de manhã", weeks: [{ n: 1, theme: "Porquê de manhã" }, { n: 2, theme: "Resultados reais" }, { n: 3, theme: "Bastidores" }, { n: 4, theme: "Oferta das manhãs" }] }],
+  content_schedules: [{ id: "cs1", brand_id: B1, title: "Planeamento de março", focus: "Lançamento Podocare", specific_actions: [], weeks: [], created_at: iso(-60) }],
+  story_week_plans: [{ id: "sw1", brand_id: B1, week_start_date: MONDAY(0), objective: "", days: { segunda: [{ title: "Caixa de perguntas", steps: ["Abrir a caixa", "Responder às 3 melhores"] }], quarta: [{ title: "Bastidores da manhã", steps: ["Vídeo da preparação da sala"] }], sexta: [{ title: "Sondagem: manhã ou tarde?", steps: [] }] }, created_at: iso(-3) }],
+  brand_birthdays: [{ id: "bd1", brand_id: B1, name: "Marta Lopes", birth_day: Number(day(6).slice(8, 10)), birth_month: Number(day(6).slice(5, 7)), created_at: iso(-30) }],
   scripts: [
     { id: "sc1", brand_id: B1, title: "Roteiro: bastidores da formação", content: "Cena 1: chegada das alunas.", status: "pending", client_note: null, created_at: iso(-1) },
   ],
@@ -297,6 +320,8 @@ export const supabase = {
       const band = (form?.result_bands || []).find((b) => score >= b.min && score <= b.max) || null;
       return Promise.resolve({ data: { submissionId: "sub-demo", score, band }, error: null });
     }
+    if (name === "brand_month_stats") return Promise.resolve({ data: { visits: 214, visitsPrev: 196, noShows: 11, noShowsPrev: 14, revenue: 9840, revenuePrev: 9190, leads: 63, leadsPrev: 53 }, error: null });
+    if (name === "brand_report_send") { const r = FIXTURES.brand_monthly_reports[0]; r.sent_at = new Date().toISOString(); return Promise.resolve({ data: r, error: null }); }
     if (name === "booking_public_page") return Promise.resolve({ data: args.p_slug === "aurora" ? PUBLIC_PAGE : null, error: null });
     if (name === "client_portal_data") return Promise.resolve({ data: PORTAL, error: null });
     if (name === "client_referral_data") return Promise.resolve({ data: REFERRAL, error: null });
@@ -356,6 +381,19 @@ export async function invokeFunction(name, body = {}) {
       canSign: !mockSigned,
     };
   }
+  if (name === "content-share") {
+    if (body.action === "decide") return { ok: true };
+    const pend = FIXTURES.contents.filter((x) => x.approval_status === "pending");
+    return {
+      brand: { name: "Clínica Aurora", logoUrl: null },
+      pending: [
+        ...pend.map((r) => ({ kind: "content", id: r.id, type: { post: "Publicação", carrossel: "Carrossel", reel: "Reel" }[r.type], isVideo: r.type === "reel", title: r.title, platforms: r.platform, date: r.scheduled_date, time: r.scheduled_time ? r.scheduled_time.slice(0, 5) : null, caption: r.caption, media: r.media_urls, script: r.script || "", comments: [] })),
+        { kind: "script", id: "ct6", type: "Carrossel", isVideo: false, title: "Como preparar a pele para o verão", platforms: ["instagram"], date: day(8), time: null, caption: "", media: [], script: "Slide 1: pergunta. Slide 2 a 5: um passo por slide.", comments: [] },
+      ],
+      approved: [{ id: "ct7", title: "Testemunho da Rita", type: "Publicação", date: day(1), time: "12:30", status: "scheduled" }],
+    };
+  }
+  if (name === "metricool") return { ok: true, profiles: [{ id: "98765", name: "Clínica Aurora", networks: ["instagram", "facebook", "tiktok"] }] };
   if (name === "messaging-costs") return { summary: { balance: 42.3, monthSpent: 12.4, monthMessages: 310, low: false } };
   if (name === "booking-availability") {
     const base = new Date(`${body.date}T09:00:00`);

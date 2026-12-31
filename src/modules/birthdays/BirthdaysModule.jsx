@@ -368,7 +368,7 @@ function ImportModal({ brand, userId, existing, hasSettings, onClose, onDone }) 
 }
 
 /* ---------- Módulo ---------- */
-export default function BirthdaysModule({ brand, onBack, session }) {
+export default function BirthdaysModule({ brand, onBack, session, embedded = false }) {
   const canManage = CAN_MANAGE_ROLES.includes(session.role);
   const qc = useQueryClient();
   const birthdaysQ = useBirthdays(brand.id);
@@ -443,12 +443,16 @@ export default function BirthdaysModule({ brand, onBack, session }) {
   const h2 = { ...serif, fontSize: 18, fontWeight: 500, color: c.ink, margin: "0 0 12px" };
 
   return (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1000 }}>
-      <button type="button" onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 16 }}>
-        <ArrowLeft size={14} /> {brand.name}
-      </button>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
-        <h1 style={{ ...display, fontSize: 27, color: c.ink, margin: 0, flex: 1 }}>Aniversários</h1>
+    <div className={embedded ? undefined : "bb-page"} style={embedded ? {} : { padding: "8px 40px 60px", maxWidth: 1000 }}>
+      {!embedded && (
+        <button type="button" onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 16 }}>
+          <ArrowLeft size={14} /> {brand.name}
+        </button>
+      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: embedded ? 14 : 20 }}>
+        {embedded
+          ? <div style={{ flex: 1 }} />
+          : <h1 style={{ ...display, fontSize: 27, color: c.ink, margin: 0, flex: 1 }}>Aniversários</h1>}
         {canManage && (
           <>
             <button type="button" onClick={() => setImporting(true)} style={btnGhost}><Upload size={14} /> Importar folha</button>

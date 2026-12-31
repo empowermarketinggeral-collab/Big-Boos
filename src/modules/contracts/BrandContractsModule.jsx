@@ -78,7 +78,7 @@ function useDeleteContractFile(brandId) {
   });
 }
 
-export default function BrandContractsModule({ brand, onBack, session }) {
+export default function BrandContractsModule({ brand, onBack, session, embedded = false }) {
   const canManage = CAN_MANAGE_ROLES.includes(session.role);
   const filesQuery = useContractFiles(brand.id);
   const contractsQuery = useContracts({ brandId: brand.id });
@@ -134,9 +134,9 @@ export default function BrandContractsModule({ brand, onBack, session }) {
     }
   };
 
-  const shell = (children) => (
-    <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1080 }}>{children}</div>
-  );
+  const shell = (children) => (embedded
+    ? <div>{children}</div>
+    : <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1080 }}>{children}</div>);
 
   if (viewing) {
     return shell(<ContractViewer contract={viewing} canManage={false} onBack={() => setViewingId(null)} />);
@@ -144,11 +144,15 @@ export default function BrandContractsModule({ brand, onBack, session }) {
 
   return shell(
     <>
-      <button onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 16 }}>
-        <ArrowLeft size={14} /> {brand.name}
-      </button>
-      <Eyebrow>Contratos</Eyebrow>
-      <h1 style={{ ...display, fontSize: 27,  color: c.ink, margin: "0 0 24px" }}>Contratos</h1>
+      {!embedded && (
+        <>
+          <button onClick={onBack} style={{ ...sans, display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: c.mist, background: "none", border: "none", cursor: "pointer", marginBottom: 16 }}>
+            <ArrowLeft size={14} /> {brand.name}
+          </button>
+          <Eyebrow>Contratos</Eyebrow>
+          <h1 style={{ ...display, fontSize: 27,  color: c.ink, margin: "0 0 24px" }}>Contratos</h1>
+        </>
+      )}
 
       {/* PDFs carregados */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>

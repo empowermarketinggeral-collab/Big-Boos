@@ -9,6 +9,7 @@ import { PrivacyPage, TermsPage } from "./modules/legal/LegalPage.jsx";
 import ClientApp from "./modules/clientapp/ClientApp.jsx";
 import ConnectGooglePage, { ConnectGoogleResultPage } from "./modules/booking/ConnectGooglePage.jsx";
 import CreativesSharePage from "./modules/creatives/CreativesSharePage.jsx";
+import ContentApprovalPage from "./modules/content/ContentApprovalPage.jsx";
 import { EmailConfirmedPage, EmailUnsubscribePage } from "./modules/email/EmailActionPage.jsx";
 
 // Exemplar de design: só existe em desenvolvimento (não entra no build de produção).
@@ -53,6 +54,7 @@ function App() {
         <Route path="/privacidade" element={<PrivacyPage />} />
         <Route path="/termos" element={<TermsPage />} />
         <Route path="/criativos/:token" element={<CreativesSharePage />} />
+        <Route path="/aprovar/:token" element={<ContentApprovalPage />} />
         <Route path="/ligar-agenda/:token" element={<ConnectGooglePage />} />
         <Route path="/ligar-agenda-resultado" element={<ConnectGoogleResultPage />} />
         <Route path="/email/confirmado" element={<EmailConfirmedPage />} />

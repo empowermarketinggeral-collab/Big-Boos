@@ -41,6 +41,10 @@ import { TeamModule, SetPasswordScreen } from "./modules/team/TeamModule.jsx";
 import BrandHome from "./modules/home/BrandHome.jsx";
 import AgencyToday from "./modules/home/AgencyToday.jsx";
 import { BrandRuler, AreaTabs, MobileBar, AREA_ICONS, openArea, useAreaBadges } from "./modules/home/BrandNav.jsx";
+import ContentModule from "./modules/content/ContentModule.jsx";
+import IdentityModule from "./modules/brand/IdentityModule.jsx";
+import ResultsModule from "./modules/brand/ResultsModule.jsx";
+import ContractBillingModule from "./modules/billing/ContractBillingModule.jsx";
 import { BRAND_AREAS, visibleAreas, areaOfModule, moduleVisible, CLIENT_ROLES } from "./modules/home/navAreas.js";
 import { c, sans, serif, StatusDot, Eyebrow, ChartCard, CAN_MANAGE_ROLES, Modal, btnPrimary, btnGhost, display } from "./shared/theme.jsx";
 
@@ -2812,11 +2816,8 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
   else if (sub === "inbox" || sub === "campanhas" || sub === "canais") {
     moduleEl = <ComunicacaoModule brand={brand} session={session} tab={sub} onOpenSub={onOpenSub} />;
   }
-  else if (sub === "billing") {
-    moduleEl = <BillingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
-  }
-  else if (sub === "contratos") {
-    moduleEl = <BrandContractsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "billing" || sub === "contratos") {
+    moduleEl = <ContractBillingModule brand={brand} session={session} onBack={() => onOpenSub(null)} defaultTab={sub === "billing" ? "faturas" : "acordo"} />;
   }
   else if (sub === "aniversarios") {
     moduleEl = <BirthdaysModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
@@ -2825,7 +2826,16 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
     moduleEl = <CreativesModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
   else if (sub === "conteudos") {
-    moduleEl = <ConteudosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+    moduleEl = (
+      <ContentModule
+        brand={brand}
+        session={session}
+        onBack={() => onOpenSub(null)}
+        onOpenLegacy={(key) => onOpenSub(key)}
+        legacyPlanning={<CronogramaConteudosView brand={brand} session={session} embedded />}
+        birthdaysEl={<BirthdaysModule brand={brand} session={session} onBack={() => onOpenSub(null)} embedded />}
+      />
+    );
   }
   else if (sub === "roteiros") {
     moduleEl = <RoteirosView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
@@ -2834,10 +2844,10 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
     moduleEl = <GrowthMapModule brand={brand} onBack={() => onOpenSub(null)} canManage={CAN_MANAGE_ROLES.includes(session.role)} />;
   }
   else if (sub === "dashboards") {
-    moduleEl = <DashboardsView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+    moduleEl = <ResultsModule brand={brand} session={session} onBack={() => onOpenSub(null)} legacyEl={<DashboardsView brand={brand} onBack={() => onOpenSub(null)} session={session} />} />;
   }
   else if (sub === "brand-book") {
-    moduleEl = <BrandBookView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+    moduleEl = <IdentityModule brand={brand} session={session} onBack={() => onOpenSub(null)} onOpenSub={onOpenSub} />;
   }
   else if (sub === "stories") {
     moduleEl = <StoriesView brand={brand} onBack={() => onOpenSub(null)} session={session} />;
@@ -9833,7 +9843,7 @@ function BigBossPrototypeInner() {
   // O separador dentro do módulo (aba/vista) recomeça sempre que se muda de sítio.
   const navigate = (next, { push = true } = {}) => {
     setPlace(next);
-    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null }, { push });
+    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null, conteudo: null, mes: null }, { push });
   };
   const setNav = (key) => navigate({ nav: key, brandId: null, sub: null });
   const setBrandId = (id) => navigate({ nav: "marcas", brandId: id, sub: null });
