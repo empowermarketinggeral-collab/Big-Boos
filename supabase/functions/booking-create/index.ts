@@ -277,6 +277,21 @@ async function clientFromRequest(admin, req, brandId) {
   }
 }
 
+// Limite de tentativas (migração 127): a página de marcação é pública e
+// cada marcação envia um SMS/WhatsApp de confirmação. Sem limite, alguém
+// podia gastar o saldo da Twilio da marca com números ao calhas. Se a
+// migração ainda não correu, deixa passar (falha aberta).
+async function withinLimit(admin, key, windowSeconds, max) {
+  const { data, error } = await admin.rpc("rate_limit_hit", { p_key: key, p_window_seconds: windowSeconds, p_max: max });
+  if (error) return true;
+  return data !== false;
+}
+
+function requestIp(req) {
+  const forwarded = req.headers.get("x-forwarded-for") || "";
+  return forwarded.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -305,6 +320,18 @@ Deno.serve(async (req) => {
   if (!client && body.phone && !phone) return json({ error: "O telemóvel não parece válido." }, 400);
   if (!phone && !email) return json({ error: "Indique o telemóvel ou o email." }, 400);
   if (clientPackId && !client) return json({ error: "Entre na sua conta para usar um pack." }, 401);
+
+  // Por hora: 10 tentativas por cliente com sessão; sem sessão, 10 por
+  // endereço de internet, 4 por telemóvel e 60 por marca.
+  const tooMany = () => json({ error: "Demasiadas tentativas seguidas. Tente outra vez daqui a pouco ou contacte-nos." }, 429);
+  if (client) {
+    if (!(await withinLimit(admin, `booking:client:${client.id}:${brandId}`, 3600, 10))) return tooMany();
+  } else {
+    const ip = requestIp(req);
+    if (ip && !(await withinLimit(admin, `booking:ip:${ip}:${brandId}`, 3600, 10))) return tooMany();
+    if (phone && !(await withinLimit(admin, `booking:phone:${phone}:${brandId}`, 3600, 4))) return tooMany();
+    if (!(await withinLimit(admin, `booking:brand:${brandId}`, 3600, 60))) return tooMany();
+  }
   if (clientPackId && extraServiceIds.length) return json({ error: "O pack só pode ser usado numa marcação de um serviço." }, 400);
 
   const { data: service } = await admin.from("booking_services").select("name, duration_minutes, price, status, option_groups").eq("id", serviceId).eq("brand_id", brandId).maybeSingle();

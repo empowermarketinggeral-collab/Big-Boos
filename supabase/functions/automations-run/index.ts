@@ -963,9 +963,39 @@ async function processRun(admin, run) {
   }
 }
 
-Deno.serve(async () => {
+// Porta do cron (migração 127): só aceita a chave service role que o pg_cron
+// envia no Authorization. Sem ela qualquer pessoa podia chamar a função.
+function safeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// A chave do Vault pode não ser igual, letra a letra, à que a função recebe
+// (chave nova "sb_secret_…" contra a antiga em JWT): nesse caso confirma-a
+// no próprio Supabase.
+async function isServiceKey(bearer, serviceRoleKey) {
+  if (!bearer) return false;
+  if (serviceRoleKey && safeEqual(bearer, serviceRoleKey)) return true;
+  try {
+    const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/admin/users?page=1&per_page=1`, {
+      headers: { apikey: bearer, Authorization: `Bearer ${bearer}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!(await isServiceKey(bearer, serviceRoleKey || ""))) {
+    return new Response(JSON.stringify({ error: "Sem permissão." }), { status: 401, headers: { "Content-Type": "application/json" } });
+  }
   const admin = createClient(supabaseUrl, serviceRoleKey);
 
   const { data: dueRuns, error } = await admin
@@ -979,8 +1009,28 @@ Deno.serve(async () => {
     return new Response(JSON.stringify({ error: error.message }), { status: 500 });
   }
 
+  // Reserva cada execução antes de a tratar: empurra next_run_at 10 minutos
+  // só se ninguém lhe tocou entretanto. Duas chamadas ao mesmo tempo nunca
+  // tratam a mesma pessoa (nada de emails ou WhatsApps repetidos). Se a
+  // função cair a meio, a execução volta a ser apanhada ao fim da reserva.
+  let processed = 0;
   for (const run of dueRuns || []) {
-    await processRun(admin, run);
+    const lease = new Date(Date.now() + 10 * 60000).toISOString();
+    const { data: claimed } = await admin
+      .from("automation_runs")
+      .update({ next_run_at: lease })
+      .eq("id", run.id)
+      .eq("status", "waiting")
+      .eq("next_run_at", run.next_run_at)
+      .select("id")
+      .maybeSingle();
+    if (!claimed) continue;
+    try {
+      await processRun(admin, run);
+      processed++;
+    } catch (err) {
+      console.error("automations-run: execução", run.id, String(err?.message || err));
+    }
   }
 
   // Agrupa as execuções que falharam neste ciclo (e nos anteriores, se
@@ -989,7 +1039,7 @@ Deno.serve(async () => {
   const { data: notified, error: notifyError } = await admin.rpc("notify_automation_failures");
   if (notifyError) console.error("automations-run: falha ao agrupar notificações", notifyError.message);
 
-  return new Response(JSON.stringify({ processed: dueRuns?.length || 0, notificationsCreated: notified ?? 0 }), {
+  return new Response(JSON.stringify({ processed, notificationsCreated: notified ?? 0 }), {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });
