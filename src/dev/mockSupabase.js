@@ -71,10 +71,32 @@ const FIXTURES = {
     { id: "v1", brand_id: B1, title: "Gestão de redes, abril", status: "sent", currency: "EUR", issue_date: day(-20), due_date: day(10), paid_at: null, notes: "", created_at: iso(-20), service_invoice_items: [{ id: "vi1", description: "Gestão mensal", quantity: 1, unit_price_cents: 49000 }] },
   ],
   automations: [
-    { id: "a1", brand_id: B1, name: "Boas-vindas, novo lead", trigger_type: "contact_created", trigger_config: {}, status: "active", created_at: iso(-30) },
+    { id: "a1", brand_id: B1, name: "Boas-vindas, novo lead", trigger_type: "contact_tagged", trigger_config: { tagId: "t1", stopTagIds: ["t2"], sendWindow: { days: [1, 2, 3, 4, 5], start: "09:00", end: "19:00", tz: "Europe/Lisbon" }, maxEmailsPerWeek: 3 }, status: "active", created_at: iso(-30) },
     { id: "a2", brand_id: B1, name: "Aniversário", trigger_type: "contact_birthday", trigger_config: { hourLocal: 10, daysBefore: 0, requireConsent: true }, status: "draft", created_at: iso(-5) },
   ],
-  automation_steps: [],
+  // Fluxo de exemplo do quadro (o mock ignora filtros: aparece em todas as automações).
+  automation_steps: [
+    { id: "as1", brand_id: B1, automation_id: "a1", position: 1, type: "action", action_type: "send_whatsapp", config: { body: "Olá {{nome}}! Obrigada pelo interesse. Quer que lhe envie os horários desta semana?" } },
+    { id: "as2", brand_id: B1, automation_id: "a1", position: 2, type: "wait", wait_minutes: 1440, config: {} },
+    { id: "as3", brand_id: B1, automation_id: "a1", position: 3, type: "condition", config: { check: { kind: "replied_whatsapp" } } },
+    { id: "as3a", brand_id: B1, automation_id: "a1", parent_step_id: "as3", position: 1, type: "action", action_type: "create_deal", config: { path: "yes", pipelineId: "pl1", stageId: "ps2", title: "{{nome}}" } },
+    { id: "as3b", brand_id: B1, automation_id: "a1", parent_step_id: "as3", position: 2, type: "action", action_type: "notify_team", config: { path: "yes", message: "{{nome}} respondeu às boas-vindas. Ligar hoje." } },
+    { id: "as4", brand_id: B1, automation_id: "a1", position: 4, type: "action", action_type: "send_email", config: { subject: "Antes da primeira visita", preheader: "Três coisas que convém saber", body: "Olá {{nome}},\n\nAntes da primeira limpeza de pele...", requireConsent: true } },
+    { id: "as5", brand_id: B1, automation_id: "a1", position: 5, type: "wait", wait_minutes: 4320, config: {} },
+    { id: "as6", brand_id: B1, automation_id: "a1", position: 6, type: "condition", config: { check: { kind: "opened_email", stepId: "as4" } } },
+    { id: "as6a", brand_id: B1, automation_id: "a1", parent_step_id: "as6", position: 1, type: "action", action_type: "add_tag", config: { path: "yes", tagId: "t3" } },
+    { id: "as7", brand_id: B1, automation_id: "a1", position: 7, type: "action", action_type: "ask_question", config: { questionId: "wq1", templateName: "promo_dezembro", timeoutMinutes: 2880 } },
+    { id: "as7a", brand_id: B1, automation_id: "a1", parent_step_id: "as7", position: 1, type: "action", action_type: "notify_team", config: { path: "marcar", message: "{{nome}} quer marcar." } },
+    { id: "as7b", brand_id: B1, automation_id: "a1", parent_step_id: "as7", position: 1, type: "action", action_type: "send_whatsapp", config: { path: "precos", body: "Aqui tem a tabela de preços: {{link_tabela|}}" } },
+    { id: "as8", brand_id: B1, automation_id: "a1", position: 8, type: "action", action_type: "create_task", config: { title: "Ligar a {{nome}}", dueInMinutes: 1440, onlyIf: { field: "interesse" } } },
+  ],
+  whatsapp_questions: [
+    { id: "wq1", brand_id: B1, key: "interesse_inicial", name: "Interesse inicial", body: "O que gostava de fazer primeiro?", final_message: "Obrigada! Já lhe digo qualquer coisa.", options: [
+      { id: "marcar", title: "Quero marcar", tags: ["Quer marcar"], next: [] },
+      { id: "precos", title: "Ver preços", tags: ["Só a ver"], next: [] },
+      { id: "duvida", title: "Tenho uma dúvida", tags: [], next: [] },
+    ] },
+  ],
   brand_lead_webhooks: [{ brand_id: B1, token: "0".repeat(64), enabled: true, default_tag_ids: ["t1"], default_source: "landing_page", default_country_code: "351" }],
   notifications: [
     {
@@ -107,7 +129,10 @@ const FIXTURES = {
     { id: "es1", contact_id: "c2", status: "opened", sent_at: iso(-4), created_at: iso(-4), email_campaigns: { name: "Novembro", subject: "As novidades de novembro" }, contacts: { id: "c2", name: "Rita Almeida", email: "rita@exemplo.pt", phone: "+351933000111" } },
   ],
   form_submissions: [{ id: "fs1", submitted_at: iso(-40), answers: { a: 1, b: 2, c: 3 }, forms: { name: "Que profissional de estética és?" } }],
-  automation_runs: [{ id: "ar1", status: "waiting", next_run_at: iso(2), created_at: iso(-5), automations: { name: "Boas-vindas" }, automation_steps: { type: "action", action_type: "send_email" } }],
+  automation_runs: [
+    { id: "ar1", status: "waiting", next_run_at: iso(2), created_at: iso(-5), contact_id: "c1", current_step_id: "as2", contacts: { name: "Marta Ferreira" }, automations: { name: "Boas-vindas" }, automation_steps: { type: "action", action_type: "send_email" } },
+    { id: "ar2", status: "failed", created_at: iso(-3), contact_id: "c2", current_step_id: "as1", error: "Falha ao enviar WhatsApp para +351913000002: número inválido", contacts: { name: "Rita Almeida" } },
+  ],
   client_packs: [{ id: "cpk1", name: "Pack Brushing, 10 sessões", sessions_total: 10, sessions_used: 6, expires_at: iso(200), status: "active" }],
   contact_tags: [{ created_at: iso(-40), tags: { name: "Lead_LandingPage" } }, { created_at: iso(-30), tags: { name: "Cliente" } }],
   whatsapp_conversations: [
@@ -339,6 +364,19 @@ export const supabase = {
       }
       const band = (form?.result_bands || []).find((b) => score >= b.min && score <= b.max) || null;
       return Promise.resolve({ data: { submissionId: "sub-demo", score, band }, error: null });
+    }
+    if (name === "automation_stats") {
+      const z = { done: 0, skipped: 0, failed: 0, yes: 0, no: 0, here: 0, sent: 0, opened: 0, clicked: 0, mailFailed: 0, paths: {} };
+      return Promise.resolve({ data: {
+        runs: { entered: 412, thisMonth: 126, thisWeek: 31, active: 37, finished: 362, failed: 13 },
+        steps: {
+          as1: { ...z, done: 124, failed: 2 }, as2: { ...z, done: 117, here: 9 }, as3: { ...z, yes: 41, no: 76 },
+          as3a: { ...z, done: 41 }, as3b: { ...z, done: 41 }, as4: { ...z, done: 70, sent: 70, opened: 38, clicked: 12, skipped: 6 },
+          as5: { ...z, done: 56, here: 14 }, as6: { ...z, yes: 21, no: 35 }, as6a: { ...z, done: 21 },
+          as7: { ...z, done: 40, here: 15, paths: { marcar: 18, precos: 11, duvida: 4, timeout: 7 } }, as7a: { ...z, done: 18 }, as7b: { ...z, done: 11 },
+          as8: { ...z, done: 30, skipped: 4 },
+        },
+      }, error: null });
     }
     if (name === "brand_month_stats") return Promise.resolve({ data: { visits: 214, visitsPrev: 196, noShows: 11, noShowsPrev: 14, revenue: 9840, revenuePrev: 9190, leads: 63, leadsPrev: 53 }, error: null });
     if (name === "proposal_public") { const pr = FIXTURES.proposals.find((x) => x.slug === args.p_slug && x.status !== "draft"); return Promise.resolve({ data: pr ? { ...pr, accepted_at: pr.accepted_at || null, agency_name: "Empower Marketing" } : null, error: null }); }

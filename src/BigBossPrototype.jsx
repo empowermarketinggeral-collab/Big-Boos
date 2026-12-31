@@ -9839,7 +9839,7 @@ function BigBossPrototypeInner() {
   // O separador dentro do módulo (aba/vista) recomeça sempre que se muda de sítio.
   const navigate = (next, { push = true } = {}) => {
     setPlace(next);
-    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null, conteudo: null, mes: null, contrato: null, cliente: null }, { push });
+    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null, conteudo: null, mes: null, contrato: null, cliente: null, automacao: null }, { push });
   };
   const setNav = (key) => navigate({ nav: key, brandId: null, sub: null });
   const setBrandId = (id) => navigate({ nav: "marcas", brandId: id, sub: null });
