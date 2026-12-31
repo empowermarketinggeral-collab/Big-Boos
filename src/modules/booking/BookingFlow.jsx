@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { supabase, invokeFunction } from "../../lib/supabaseClient.js";
 import { c } from "../../shared/theme.jsx";
 import { Check, Search, ChevronLeft, Plus, X, Heart } from "lucide-react";
+import { useTurnstile } from "../../shared/Turnstile.jsx";
 import { T, money, priceLabel, durationLabel, packFitsService, capitalize } from "./publicBooking.js";
 
 /* ---------------------------------------------------------
@@ -178,6 +179,7 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const captcha = useTurnstile();
   const [error, setError] = useState("");
   const referral = useReferral(page, client);
 
@@ -255,6 +257,7 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
     if (!client) {
       if (!name.trim()) { setError("Indique o seu nome."); return; }
       if (!phone.trim() && !email.trim()) { setError("Indique o telemóvel ou o email."); return; }
+      if (captcha.waiting) { setError(captcha.waitingMessage); return; }
     }
     setSubmitting(true);
     try {
@@ -263,6 +266,7 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
         clientPackId: packId || undefined,
         referralCode: referral?.code || undefined,
         name: name.trim(), phone: phone.trim(), email: email.trim(),
+        captchaToken: client ? undefined : captcha.token || undefined,
         successUrl: returnUrl ? `${returnUrl}${returnUrl.includes("?") ? "&" : "?"}pago=1` : undefined,
         cancelUrl: returnUrl,
       });
@@ -272,6 +276,7 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
       }
       onBooked?.({ serviceName: servicesLabel, startsAt: chosenSlot, withPack: !!packId });
     } catch (err) {
+      captcha.reset();
       setError(err.message || "Não foi possível confirmar.");
     } finally {
       setSubmitting(false);
@@ -505,6 +510,7 @@ export default function BookingFlow({ page, client, returnUrl, onBooked }) {
             </>
           )}
 
+          {!client && captcha.widget}
           {error && <div style={{ fontSize: 14.5, color: c.rose }}>{error}</div>}
           <button
             type="button"

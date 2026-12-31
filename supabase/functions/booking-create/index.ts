@@ -287,6 +287,25 @@ async function withinLimit(admin, key, windowSeconds, max) {
   return data !== false;
 }
 
+// Cloudflare Turnstile ("não sou um robô"). Só se verifica quando o segredo
+// TURNSTILE_SECRET_KEY está nas Edge Functions (e a chave pública na Vercel).
+async function turnstileOk(token, ip) {
+  const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
+  if (!secret) return true;
+  if (!token || typeof token !== "string" || token.length > 2048) return false;
+  try {
+    const form = new FormData();
+    form.append("secret", secret);
+    form.append("response", token);
+    if (ip) form.append("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form, signal: AbortSignal.timeout(8000) });
+    const out = await res.json();
+    return out?.success === true;
+  } catch {
+    return true; // Cloudflare em baixo: não impede marcações; o limite por hora continua.
+  }
+}
+
 function requestIp(req) {
   const forwarded = req.headers.get("x-forwarded-for") || "";
   return forwarded.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "";
@@ -329,6 +348,7 @@ Deno.serve(async (req) => {
   } else {
     const ip = requestIp(req);
     if (ip && !(await withinLimit(admin, `booking:ip:${ip}:${brandId}`, 3600, 10))) return tooMany();
+    if (!(await turnstileOk(body.captchaToken, ip))) return json({ error: "Não foi possível confirmar que não é um robô. Recarregue a página e tente outra vez." }, 403);
     if (phone && !(await withinLimit(admin, `booking:phone:${phone}:${brandId}`, 3600, 4))) return tooMany();
     if (!(await withinLimit(admin, `booking:brand:${brandId}`, 3600, 60))) return tooMany();
   }

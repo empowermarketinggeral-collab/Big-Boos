@@ -116,6 +116,19 @@ async function view(admin, project) {
   return { project: { title: project.title, kind: project.kind }, brand: { name: brand?.name || "", logoUrl: brand?.logo_url || null }, options: out, urls };
 }
 
+// Limite de tentativas (migrações 127 e 128). Se a migração ainda não
+// correu, deixa passar (falha aberta).
+async function withinLimit(admin, key, windowSeconds, max) {
+  const { data, error } = await admin.rpc("rate_limit_hit", { p_key: key, p_window_seconds: windowSeconds, p_max: max });
+  if (error) return true;
+  return data !== false;
+}
+
+function requestIp(req) {
+  const forwarded = req.headers.get("x-forwarded-for") || "";
+  return forwarded.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -128,6 +141,9 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
+  // Até 120 pedidos em 10 minutos por endereço: impede tentar ligações ao calhas.
+  const ip = requestIp(req);
+  if (ip && !(await withinLimit(admin, `share:creative:${ip}`, 600, 120))) return json({ error: "Demasiados pedidos seguidos. Tente outra vez daqui a uns minutos." }, 429);
   const project = await loadProject(admin, body.token);
   if (!project) return json({ error: "Esta ligação não existe ou foi desativada." }, 404);
 

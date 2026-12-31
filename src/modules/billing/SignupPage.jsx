@@ -4,6 +4,7 @@ import { supabase, invokeFunction } from "../../lib/supabaseClient.js";
 import { c, sans, serif, display } from "../../shared/theme.jsx";
 import { Check, ArrowLeft, MessageCircle } from "lucide-react";
 import BrandLogo from "../../design/BrandLogo.jsx";
+import { useTurnstile } from "../../shared/Turnstile.jsx";
 
 /* ---------------------------------------------------------
    REGISTO PÚBLICO DE AGÊNCIA — /registar. Só para agências novas
@@ -86,6 +87,7 @@ function AccountStep({ plan, onBack }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const captcha = useTurnstile();
 
   const fieldStyle = { ...sans, width: "100%", fontSize: 15, border: `1px solid ${c.line}`, borderRadius: 6, padding: "10px 13px", outline: "none", color: c.ink };
 
@@ -96,13 +98,18 @@ function AccountStep({ plan, onBack }) {
       setError("Preenche todos os campos — a password precisa de pelo menos 6 caracteres.");
       return;
     }
+    if (captcha.waiting) {
+      setError(captcha.waitingMessage);
+      return;
+    }
     setLoading(true);
     try {
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin },
+        options: captcha.authOptions({ data: { name: name.trim() }, emailRedirectTo: window.location.origin }),
       });
+      captcha.reset();
       if (signUpError) throw signUpError;
       const userId = data.user?.id;
       if (!userId) throw new Error("Não foi possível criar a conta.");
@@ -151,6 +158,7 @@ function AccountStep({ plan, onBack }) {
           </div>
         </div>
 
+        {captcha.widget}
         {error && <div style={{ ...sans, fontSize: 14, color: c.rose, marginTop: 14 }}>{error}</div>}
 
         <button type="submit" disabled={loading} style={{ ...sans, width: "100%", fontSize: 15, fontWeight: 600, color: "#fff", background: c.boss, border: "none", borderRadius: 6, padding: "12px 16px", cursor: "pointer", marginTop: 20 }}>
