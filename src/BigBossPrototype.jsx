@@ -23,7 +23,7 @@ import EmailModule from "./modules/email/EmailModule.jsx";
 import SocialModule from "./modules/social/SocialModule.jsx";
 import BookingModule from "./modules/booking/BookingModule.jsx";
 import SmsModule from "./modules/sms/SmsModule.jsx";
-import InboxModule from "./modules/inbox/InboxModule.jsx";
+import ComunicacaoModule from "./modules/comunicacao/ComunicacaoModule.jsx";
 import BillingModule from "./modules/billing/BillingModule.jsx";
 import AgencyBillingModule from "./modules/billing/AgencyBillingModule.jsx";
 import ContractsModule from "./modules/contracts/ContractsModule.jsx";
@@ -2804,13 +2804,13 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
     moduleEl = <SocialModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
   else if (sub === "agendamento") {
-    moduleEl = <BookingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+    moduleEl = <BookingModule brand={brand} onBack={() => onOpenSub(null)} session={session} onOpenSub={onOpenSub} />;
   }
   else if (sub === "sms") {
     moduleEl = <SmsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
-  else if (sub === "inbox") {
-    moduleEl = <InboxModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+  else if (sub === "inbox" || sub === "campanhas" || sub === "canais") {
+    moduleEl = <ComunicacaoModule brand={brand} session={session} tab={sub} onOpenSub={onOpenSub} />;
   }
   else if (sub === "billing") {
     moduleEl = <BillingModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
@@ -9833,7 +9833,7 @@ function BigBossPrototypeInner() {
   // O separador dentro do módulo (aba/vista) recomeça sempre que se muda de sítio.
   const navigate = (next, { push = true } = {}) => {
     setPlace(next);
-    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null }, { push });
+    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null }, { push });
   };
   const setNav = (key) => navigate({ nav: key, brandId: null, sub: null });
   const setBrandId = (id) => navigate({ nav: "marcas", brandId: id, sub: null });

@@ -189,7 +189,7 @@ function useContactTagMap(brandId) {
 /* ---------------------------------------------------------
    LIGAR DOMÍNIO
 --------------------------------------------------------- */
-function ConnectEmailForm({ brandId, onConnected }) {
+export function ConnectEmailForm({ brandId, onConnected }) {
   const [domain, setDomain] = useState("");
   const [fromName, setFromName] = useState("");
   const [fromEmail, setFromEmail] = useState("");

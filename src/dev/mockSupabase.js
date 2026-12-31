@@ -13,6 +13,8 @@ const B2 = "00000000-0000-4000-8000-0000000000b2";
 const B3 = "00000000-0000-4000-8000-0000000000b3";
 const now = new Date();
 const iso = (days = 0) => new Date(now.getTime() + days * 86400000).toISOString();
+// Dia relativo a hoje, a uma hora certa (hora do aparelho).
+const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d.toISOString(); };
 const day = (days = 0) => iso(days).slice(0, 10);
 
 const REFERRAL_CONTENT = {"kicker": "Dreams Studio", "title": "Amigas Dreams", "titleHighlight": "Dreams", "lead": "A beleza começa por ouvir. E passa de amiga para amiga.", "intro": "Cada amiga que vier pela primeira vez por indicação tua dá-te um mimo. E ela também recebe o dela.", "goal": 3, "progressLabel": "As tuas amigas", "progressMessages": ["Falta 1 amiga para o teu spa de mãos com parafina.", "Já tens o teu spa de mãos guardado. Mais 1 amiga e ganhas a consulta de visagismo + hidratação.", "Mais 1 amiga e passas a Cliente VIP Dreams.", "És Cliente VIP Dreams. Obrigada por partilhares o Studio."], "pendingMessage": "{{n}} amiga(s) já marcou. Conta quando fizer o primeiro serviço de cabelo.", "ladderTitle": "A escada", "ladderLead": "Quanto mais partilhas, mais te mimamos.", "ladder": [{"label": "1.ª amiga", "title": "Spa de mãos com hidratação de parafina", "text": "Mãos macias, unhas cuidadas e um momento só teu."}, {"label": "2.ª amiga", "title": "Consulta de visagismo + hidratação ao cabelo", "text": "Olhamos para o teu rosto e os teus traços para perceber o que te valoriza."}, {"label": "3.ª amiga e seguintes", "title": "Passas a Cliente VIP Dreams", "permanent": true, "bullets": ["Tratamento de reconstrução oferecido em cada cor, madeixas ou balayage", "Finalização premium oferecida quando subires de serviço", "Consulta de visagismo sempre que quiseres mudar", "Vagas reservadas às sextas, sábados e em dezembro", "Mimo de aniversário: hidratação + spa de mãos"]}], "friendRewardTitle": "A tua amiga recebe", "friendReward": {"title": "Mini consulta de visagismo + hidratação", "text": "Na primeira visita de cabelo, por nossa conta. Só tem de dizer o teu nome ao marcar."}, "stepsTitle": "Como funciona", "steps": ["Envia à tua amiga a mensagem pronta, aqui em baixo.", "Ela marca a primeira visita de cabelo e diz que vem da tua parte.", "Quando ela fizer o primeiro serviço, o teu mimo fica guardado aqui na app."], "messageTitle": "Mensagem pronta", "message": "Olá! A {{nome}} recomendou-te o Dreams Studio (Rua de Cervantes 587, Porto). Na tua primeira visita de cabelo, a mini consulta de visagismo e a hidratação são por nossa conta. Marca aqui e diz que vens da parte da {{nome}}: {{link}}", "rulesTitle": "As regras, em poucas palavras", "rules": ["A amiga conta quando faz o primeiro serviço de cabelo — marcar ainda não chega.", "Válido só para amigas que nunca vieram ao Dreams Studio.", "Cada mimo é usado numa visita com serviço de cabelo, até 90 dias depois.", "Os mimos são serviços oferecidos: não se trocam por dinheiro nem descontos."], "footer": ["Patrícia Melo · cabeleireira — @dreams.studio", "Rua de Cervantes 587, 4050-188 Porto"], "instagramUrl": "https://www.instagram.com/dreams.studio/", "bookingBanner": "Vens da parte da {{nome}}. Na tua primeira visita de cabelo, a mini consulta de visagismo e a hidratação são por nossa conta.", "homeCardText": "Partilha o Studio com as tuas amigas e ganha mimos.", "qualifyingCategory": "Cabelo", "rewardValidityDays": 90};
@@ -98,24 +100,65 @@ const FIXTURES = {
     { id: "wm2", conversation_id: "wc1", direction: "outbound", type: "text", body: "Olá Joana, temos às 10h. Quer que reserve?", created_at: iso(-0.09) },
   ],
   email_sends: [
-    { id: "es1", status: "opened", sent_at: iso(-4), created_at: iso(-4), email_campaigns: { name: "Novembro", subject: "As novidades de novembro" } },
+    { id: "es1", contact_id: "c2", status: "opened", sent_at: iso(-4), created_at: iso(-4), email_campaigns: { name: "Novembro", subject: "As novidades de novembro" }, contacts: { id: "c2", name: "Rita Almeida", email: "rita@exemplo.pt", phone: "+351933000111" } },
   ],
   form_submissions: [{ id: "fs1", submitted_at: iso(-40), answers: { a: 1, b: 2, c: 3 }, forms: { name: "Que profissional de estética és?" } }],
   automation_runs: [{ id: "ar1", status: "waiting", next_run_at: iso(2), created_at: iso(-5), automations: { name: "Boas-vindas" }, automation_steps: { type: "action", action_type: "send_email" } }],
   client_packs: [{ id: "cpk1", name: "Pack Brushing, 10 sessões", sessions_total: 10, sessions_used: 6, expires_at: iso(200), status: "active" }],
   contact_tags: [{ created_at: iso(-40), tags: { name: "Lead_LandingPage" } }, { created_at: iso(-30), tags: { name: "Cliente" } }],
   whatsapp_conversations: [
-    { id: "wc1", brand_id: B1, last_inbound_at: iso(-0.1), read_at: null },
-    { id: "wc2", brand_id: B1, last_inbound_at: iso(-0.2), read_at: iso(-0.5) },
-    { id: "wc3", brand_id: B1, last_inbound_at: iso(-1), read_at: iso(-0.9) },
-    { id: "wc4", brand_id: B3, last_inbound_at: iso(-0.05), read_at: null },
+    { id: "wc1", brand_id: B1, contact_id: "c3", contacts: { id: "c3", name: "Joana Pires" }, wa_contact_phone: "+351961112233", last_message_at: iso(-0.09), last_inbound_at: iso(-0.1), read_at: null, window_expires_at: iso(0.8), status: "open" },
+    { id: "wc2", brand_id: B1, contact_id: "c1", contacts: { id: "c1", name: "Marta Ferreira" }, wa_contact_phone: "+351912345678", last_message_at: iso(-2), last_inbound_at: iso(-2), read_at: iso(-1.9), window_expires_at: iso(-1), status: "open" },
+    { id: "wc3", brand_id: B1, contact_id: null, contacts: null, wa_contact_phone: "+351935556677", last_message_at: iso(-3), last_inbound_at: iso(-3), read_at: iso(-2.9), window_expires_at: iso(-2), status: "closed" },
   ],
+  whatsapp_accounts: [{ id: "wa1", brand_id: B1, provider: "twilio", display_phone: "+351 912 000 111", phone_number_id: "+351912000111", status: "connected" }],
+  email_domains: [{ id: "ed1", brand_id: B1, domain: "clinicaaurora.pt", from_name: "Clínica Aurora", from_email: "ola@clinicaaurora.pt", verified: true, reply_to: null }],
+  whatsapp_templates: [
+    { id: "tp1", brand_id: B1, name: "promo_dezembro", status: "approved", body: "Olá {{1}}! Em dezembro a limpeza de pele tem 20% de desconto. Quer marcar?", variables: ["Primeiro nome"], layout: { quickReplies: [{ id: "q1", title: "Quero marcar" }, { id: "q2", title: "Agora não" }] }, created_at: iso(-30) },
+    { id: "tp2", brand_id: B1, name: "lembrete_vaga", status: "pending", body: "Olá {{1}}, abriu uma vaga amanhã.", variables: ["Primeiro nome"], created_at: iso(-2) },
+  ],
+  whatsapp_campaigns: [
+    { id: "wcp1", brand_id: B1, name: "Promo de dezembro", template_id: "tp1", status: "sent", created_at: iso(-6), whatsapp_templates: { name: "promo_dezembro", status: "approved", variables: ["Primeiro nome"] } },
+  ],
+  email_campaigns: [
+    { id: "ec1", brand_id: B1, name: "Newsletter de novembro", subject: "As novidades de novembro", body_html: "Olá {{primeiro_nome|}},", status: "sent", created_at: iso(-4) },
+    { id: "ec2", brand_id: B1, name: "Convite open day", subject: "", body_html: "", status: "draft", created_at: iso(-0.5) },
+  ],
+  sms_messages: [{ id: "sm1", brand_id: B1, contact_id: "c3", body: "Lembrete: amanhã às 10h, limpeza de pele.", status: "delivered", created_at: iso(-1.5), contacts: { id: "c3", name: "Joana Pires", phone: "+351961112233", email: "joana@exemplo.pt" } }],
   creative_options: [{ id: "co1", brand_id: B2, status: "sent" }],
   twilio_account_health: [{ brand_id: B3, status: "suspended" }],
+  // Agenda (parte 5): hoje, ontem e amanhã; a visita v1 tem 3 partes.
   booking_appointments: [
-    { id: "ba1", brand_id: B1, starts_at: new Date(new Date().setHours(10, 0, 0, 0)).toISOString(), customer_name: "Joana Pires", status: "confirmed", booking_services: { name: "Limpeza de pele" }, booking_staff: { name: "Ana" } },
-    { id: "ba2", brand_id: B1, starts_at: new Date(new Date().setHours(11, 30, 0, 0)).toISOString(), customer_name: "Rita Gomes", status: "confirmed", booking_services: { name: "Verniz gel" }, booking_staff: { name: "Sofia" } },
+    { id: "ba1", brand_id: B1, contact_id: "c3", visit_lead: true, starts_at: at(0, 10, 0), ends_at: at(0, 11, 0), customer_name: "Joana Pires", customer_phone: "+351961112233", status: "confirmed", source: "online", service_id: "sv1", staff_id: "st1", total_price: 55, deposit_status: "not_required", extra_services: [], booking_services: { name: "Limpeza de pele", category: "Rosto" }, booking_staff: { name: "Ana" } },
+    { id: "bv1", brand_id: B1, contact_id: "c1", visit_id: "v1", visit_lead: true, team_notes: "Prefere verniz claro.", starts_at: at(0, 10, 0), ends_at: at(0, 10, 45), customer_name: "Marta Ferreira", customer_phone: "+351912345678", status: "confirmed", source: "manual", service_id: "sv2", staff_id: "st2", total_price: 20, deposit_status: "not_required", extra_services: [], booking_services: { name: "Manicure", category: "Unhas" }, booking_staff: { name: "Sofia" } },
+    { id: "bv2", brand_id: B1, contact_id: "c1", visit_id: "v1", visit_lead: false, starts_at: at(0, 10, 45), ends_at: at(0, 11, 30), customer_name: "Marta Ferreira", customer_phone: "+351912345678", status: "confirmed", source: "manual", service_id: "sv3", staff_id: "st2", total_price: 25, deposit_status: "not_required", extra_services: [], booking_services: { name: "Pedicure", category: "Unhas" }, booking_staff: { name: "Sofia" } },
+    { id: "bv3", brand_id: B1, contact_id: "c1", visit_id: "v1", visit_lead: false, starts_at: at(0, 11, 30), ends_at: at(0, 12, 30), customer_name: "Marta Ferreira", customer_phone: "+351912345678", status: "confirmed", source: "manual", service_id: "sv4", staff_id: "st3", total_price: 45, deposit_status: "not_required", extra_services: [], booking_services: { name: "Corte e brushing", category: "Cabelo" }, booking_staff: { name: "Sara" } },
+    { id: "ba3", brand_id: B1, contact_id: "c2", visit_lead: true, starts_at: at(0, 15, 0), ends_at: at(0, 16, 0), customer_name: "Rita Almeida", customer_email: "rita@exemplo.pt", status: "pending_payment", source: "online", service_id: "sv1", staff_id: "st1", total_price: 55, deposit_required: true, deposit_status: "pending", deposit_amount: 27.5, extra_services: [{ id: "sv2", name: "Manicure", duration_minutes: 45, price: 20 }], created_at: iso(-0.01), booking_services: { name: "Limpeza de pele", category: "Rosto" }, booking_staff: { name: "Ana" } },
+    { id: "ba4", brand_id: B1, contact_id: "c4", visit_lead: true, starts_at: at(-1, 16, 0), ends_at: at(-1, 17, 0), customer_name: "Inês Carvalho", status: "no_show", source: "online", service_id: "sv1", staff_id: "st1", total_price: 55, deposit_status: "not_required", extra_services: [], booking_services: { name: "Limpeza de pele", category: "Rosto" }, booking_staff: { name: "Ana" } },
+    { id: "ba5", brand_id: B1, contact_id: "c5", visit_lead: true, starts_at: at(1, 11, 0), ends_at: at(1, 12, 0), customer_name: "Carla Sousa", customer_phone: "+351937778899", status: "confirmed", source: "app", service_id: "sv4", staff_id: "st3", total_price: 45, deposit_required: true, deposit_status: "paid", deposit_amount: 22.5, extra_services: [], created_at: iso(-2), booking_services: { name: "Corte e brushing", category: "Cabelo" }, booking_staff: { name: "Sara" } },
   ],
+  booking_staff: [
+    { id: "st1", brand_id: B1, name: "Ana", email: null, status: "active", created_at: iso(-200) },
+    { id: "st2", brand_id: B1, name: "Sofia", email: null, status: "active", created_at: iso(-150) },
+    { id: "st3", brand_id: B1, name: "Sara", email: null, status: "active", created_at: iso(-20) },
+  ],
+  booking_services: [
+    { id: "sv1", brand_id: B1, name: "Limpeza de pele", category: "Rosto", duration_minutes: 60, price: 55, status: "active", sort_order: 1 },
+    { id: "sv2", brand_id: B1, name: "Manicure", category: "Unhas", duration_minutes: 45, price: 20, status: "active", sort_order: 2 },
+    { id: "sv3", brand_id: B1, name: "Pedicure", category: "Unhas", duration_minutes: 45, price: 25, status: "active", sort_order: 3 },
+    { id: "sv4", brand_id: B1, name: "Corte e brushing", category: "Cabelo", duration_minutes: 60, price: 45, status: "active", sort_order: 4 },
+  ],
+  booking_service_staff: [],
+  booking_availability: [1, 2, 3, 4, 5, 6].flatMap((wd) => [
+    { staff_id: "st1", weekday: wd, start_time: "09:00", end_time: "18:00" },
+    { staff_id: "st2", weekday: wd, start_time: "10:00", end_time: "19:00" },
+    { staff_id: "st3", weekday: wd, start_time: "11:00", end_time: "19:00" },
+  ]).concat([0].map((wd) => ({ staff_id: "st1", weekday: wd, start_time: "10:00", end_time: "14:00" }))),
+  booking_reminder_settings: [
+    { brand_id: B1, type: "confirmation", channel: "whatsapp", enabled: true },
+    { brand_id: B1, type: "reminder_24h", channel: "whatsapp", enabled: true },
+  ],
+  booking_payment_settings: [{ brand_id: B1, enabled: true, percentage: 50, scope: "new_customers", exempt_tag_id: null }],
   action_plans: [{ id: "ap1", brand_id: B1, title: "Encher as manhãs de semana", status: "active", sort_order: 1, goals: [{ description: "a", completed: true }, { description: "b", completed: true }, { description: "c", completed: false }, { description: "d", completed: false }], created_at: iso(-10) }],
   contents: [
     { id: "ct1", brand_id: B1, type: "reel", platform: ["instagram"], title: "Antes e depois: limpeza de pele", approval_status: "pending", scheduled_date: day(3), client_note: null, media_urls: [], caption: "Resultado real, sem filtros.", created_at: iso(-2) },
@@ -313,6 +356,7 @@ export async function invokeFunction(name, body = {}) {
       canSign: !mockSigned,
     };
   }
+  if (name === "messaging-costs") return { summary: { balance: 42.3, monthSpent: 12.4, monthMessages: 310, low: false } };
   if (name === "booking-availability") {
     const base = new Date(`${body.date}T09:00:00`);
     return { slots: [0, 1, 2, 4, 5, 6, 7].map((h) => new Date(base.getTime() + h * 3600000).toISOString()) };

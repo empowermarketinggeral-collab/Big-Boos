@@ -108,17 +108,20 @@ export function BrandRuler({ brand, brands, session, sub, onOpenSub, onOpenBrand
 // Separadores de uma área com vários módulos (ex.: Comunicação: conversas, WhatsApp, Email, SMS).
 export function AreaTabs({ brand, session, sub, onOpenSub }) {
   const area = visibleAreas(brand, session.role).find((a) => a.key === areaOfModule(sub));
+  const badges = useAreaBadges(brand, session.role);
   if (!area || area.modules.length < 2) return null;
   return (
     <div className="bb-area-tabs" role="tablist" aria-label={area.label}
       style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "8px 40px 4px", maxWidth: 1280 }}>
       {area.modules.map((m) => {
-        const on = m.key === sub;
+        // WhatsApp, Email e SMS abrem-se a partir de "Canais e saldo".
+        const on = m.key === sub || (m.key === "canais" && ["whatsapp", "email", "sms"].includes(sub));
         return (
           <button key={m.key} type="button" role="tab" aria-selected={on} onClick={() => onOpenSub(m.key)}
             style={{ ...sans, minHeight: 40, padding: "0 16px", borderRadius: 999, fontSize: 14.5, fontWeight: 700, cursor: "pointer",
               border: `1px solid ${on ? c.boss : c.lineStrong}`, background: on ? c.boss : c.folha, color: on ? c.onBoss : c.ink }}>
             {m.label}
+            {m.key === "inbox" && badges.comunicacao > 0 && <span style={{ marginLeft: 8 }}><Badge n={badges.comunicacao} /></span>}
           </button>
         );
       })}

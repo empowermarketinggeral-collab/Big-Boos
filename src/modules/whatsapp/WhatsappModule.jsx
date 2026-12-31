@@ -31,7 +31,7 @@ const timeLabel = (iso) => (iso ? new Date(iso).toLocaleString("pt-PT", { day: "
 /* ---------------------------------------------------------
    DATA — conta / conversas / mensagens
 --------------------------------------------------------- */
-function useWhatsappAccount(brandId) {
+export function useWhatsappAccount(brandId) {
   return useQuery({
     queryKey: ["whatsapp_account", brandId],
     enabled: !!brandId,
@@ -323,7 +323,7 @@ function useWaCampaignSends(campaignId) {
 /* ---------------------------------------------------------
    LIGAR CONTA
 --------------------------------------------------------- */
-function ConnectWhatsappForm({ brandId }) {
+export function ConnectWhatsappForm({ brandId }) {
   const [provider, setProvider] = useState("meta");
   const [wabaId, setWabaId] = useState("");
   const [phoneNumberId, setPhoneNumberId] = useState("");
@@ -561,7 +561,7 @@ function NewTemplateModal({ brandId, provider, onClose }) {
   );
 }
 
-function TemplatesPanel({ brandId, provider }) {
+export function TemplatesPanel({ brandId, provider }) {
   const templatesQuery = useTemplates(brandId);
   const checkStatus = useCheckTemplateStatus(brandId);
   const submitDraft = useSubmitTwilioDraft(brandId);
@@ -667,12 +667,12 @@ function TemplatesPanel({ brandId, provider }) {
 /* ---------------------------------------------------------
    NOVA CONVERSA
 --------------------------------------------------------- */
-function StartConversationModal({ brandId, onClose }) {
+export function StartConversationModal({ brandId, onClose, initialContactId = "", initialPhone = "" }) {
   const contactsQuery = useContactsWa(brandId);
   const templatesQuery = useTemplates(brandId);
   const startConversation = useStartConversation(brandId);
-  const [contactId, setContactId] = useState("");
-  const [phone, setPhone] = useState("");
+  const [contactId, setContactId] = useState(initialContactId);
+  const [phone, setPhone] = useState(initialPhone);
   const [templateId, setTemplateId] = useState("");
   const [values, setValues] = useState([]);
   const [error, setError] = useState("");
@@ -1030,7 +1030,7 @@ function WaCampaignsPanel({ brandId }) {
    INBOX
 --------------------------------------------------------- */
 // Por ler: a cliente escreveu depois de a equipa abrir a conversa (migração 108).
-const isUnread = (conv) => Boolean(conv.last_inbound_at && (!conv.read_at || new Date(conv.last_inbound_at) > new Date(conv.read_at)));
+export const isUnread = (conv) => Boolean(conv.last_inbound_at && (!conv.read_at || new Date(conv.last_inbound_at) > new Date(conv.read_at)));
 
 function ConversationRow({ conversation, active, onSelect }) {
   const name = conversation.contacts?.name || conversation.wa_contact_phone;
@@ -1065,7 +1065,7 @@ function templateButtons(template) {
   return layout.buttonText ? [layout.buttonText] : [];
 }
 
-function MessageBubble({ message, template }) {
+export function MessageBubble({ message, template }) {
   const outbound = message.direction === "outbound";
   const isTemplate = message.type === "template";
   const isButton = !outbound && message.type === "button";
@@ -1202,7 +1202,7 @@ function useNarrow(query = "(max-width: 860px)") {
 
 // Mensagens novas chegam logo (Supabase Realtime, migração 106); o
 // refetchInterval fica como reserva.
-function useLiveWhatsapp(brandId) {
+export function useLiveWhatsapp(brandId) {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!brandId || !supabase.channel) return undefined;
@@ -1416,7 +1416,7 @@ function useQuestions(brandId) {
   });
 }
 
-function QuestionsPanel({ brandId }) {
+export function QuestionsPanel({ brandId }) {
   const questionsQuery = useQuestions(brandId);
   const questions = questionsQuery.data || [];
   const byKey = Object.fromEntries(questions.map((q) => [q.key, q]));
