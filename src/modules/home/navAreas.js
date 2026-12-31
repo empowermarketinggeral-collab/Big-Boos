@@ -6,7 +6,7 @@
 
 export const BRAND_AREAS = [
   { key: "inicio", label: "Início", modules: [] },
-  { key: "crm", label: "CRM", modules: [{ key: "crm", label: "Contactos e negócios" }, { key: "formularios", label: "Formulários" }] },
+  { key: "crm", label: "CRM", modules: [{ key: "crm", label: "Contactos e negócios" }, { key: "formularios", label: "Formulários e leads" }] },
   { key: "automacoes", label: "Automações", modules: [{ key: "automacoes", label: "Automações" }] },
   {
     key: "comunicacao", label: "Comunicação",

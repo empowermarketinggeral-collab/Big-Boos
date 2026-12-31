@@ -297,6 +297,21 @@ const FONTS = `
   background: var(--bb-regua-marca); border-radius: 0 2px 2px 0;
 }
 
+/* CRM: lista de contactos (colunas que saem quando a folha é estreita) */
+.bb-crm-list { container-type: inline-size; }
+.bb-crm-row {
+  display: grid; align-items: center; gap: 12px; padding: 10px 14px; min-height: 56px;
+  grid-template-columns: 20px minmax(180px, 1.6fr) minmax(120px, 1.2fr) 120px 150px 96px;
+}
+.bb-crm-head { min-height: 40px; }
+@container (max-width: 860px) {
+  .bb-crm-row { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) 120px; }
+  .bb-crm-row > .bb-crm-col ~ .bb-crm-col { display: none !important; }
+}
+@container (max-width: 560px) {
+  .bb-crm-row { grid-template-columns: 20px minmax(0, 1fr); }
+  .bb-crm-row > .bb-crm-col, .bb-crm-row > .bb-crm-tags { display: none !important; }
+}
 .bb-sidebar-toggle, .bb-sidebar-backdrop, .bb-mobilebar { display: none; }
 
 @media (max-width: 860px) {
@@ -2772,7 +2787,15 @@ function MarcaDetail({ brand, onBack, sub, onOpenSub, session }) {
     moduleEl = <AutomationsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
   }
   else if (sub === "formularios") {
-    moduleEl = <FormsModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
+    moduleEl = (
+      <FormsModule
+        brand={brand}
+        onBack={() => onOpenSub(null)}
+        session={session}
+        canManage={canManage}
+        linkSection={canManage ? <LinkNaBioModule session={session} brand={brand} /> : null}
+      />
+    );
   }
   else if (sub === "email") {
     moduleEl = <EmailModule brand={brand} onBack={() => onOpenSub(null)} session={session} />;
@@ -7301,8 +7324,8 @@ function LinkPagePreview({ page, fullPage }) {
   );
 }
 
-function NewLinkPageForm({ session, brands, onDone }) {
-  const [ownerChoice, setOwnerChoice] = useState("agency");
+function NewLinkPageForm({ session, brands, onDone, fixedBrandId = null }) {
+  const [ownerChoice, setOwnerChoice] = useState(fixedBrandId || "agency");
   const [slug, setSlug] = useState("");
   const [error, setError] = useState("");
   const addLinkPage = useAddLinkPage();
@@ -7333,7 +7356,7 @@ function NewLinkPageForm({ session, brands, onDone }) {
   return (
     <form onSubmit={submit} style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: 18, marginBottom: 16, display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <select
+        {!fixedBrandId && <select
           value={ownerChoice}
           onChange={(e) => setOwnerChoice(e.target.value)}
           style={{ ...sans, fontSize: 14, border: `1px solid ${c.lineStrong}`, borderRadius: 6, padding: "8px 10px" }}
@@ -7342,7 +7365,7 @@ function NewLinkPageForm({ session, brands, onDone }) {
           {brands.map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}
-        </select>
+        </select>}
         <input
           value={slug}
           onChange={(e) => setSlug(e.target.value)}
@@ -7363,18 +7386,21 @@ function NewLinkPageForm({ session, brands, onDone }) {
   );
 }
 
-function LinkNaBioModule({ session }) {
+// brand = a secção "Link na bio" dentro de Formulários e leads da marca
+// (só as páginas dessa marca); sem brand, a lista de toda a agência.
+function LinkNaBioModule({ session, brand = null }) {
   const [openId, setOpenId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const pagesQuery = useLinkPages(true);
-  const brandsQuery = useBrands(true);
-  const pages = pagesQuery.data || [];
+  const brandsQuery = useBrands(!brand);
+  const allPages = pagesQuery.data || [];
+  const pages = brand ? allPages.filter((p) => p.ownerType === "brand" && p.ownerId === brand.id) : allPages;
   const brands = brandsQuery.data || [];
 
   const ownerLabel = (page) => {
     if (page.ownerType === "agency") return "A minha agência";
-    const brand = brands.find((b) => b.id === page.ownerId);
-    return brand ? brand.name : "Marca";
+    const owner = brand && page.ownerId === brand.id ? brand : brands.find((b) => b.id === page.ownerId);
+    return owner ? owner.name : "Marca";
   };
 
   const openPage = pages.find((p) => p.id === openId);
@@ -7385,6 +7411,38 @@ function LinkNaBioModule({ session }) {
         initialPage={{ ...openPage, ownerName: ownerLabel(openPage) }}
         onBack={() => setOpenId(null)}
       />
+    );
+  }
+
+  if (brand) {
+    return (
+      <section style={{ marginTop: 28 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
+          <h2 style={{ ...serif, fontWeight: 400, fontSize: 20, color: c.ink, margin: 0 }}>Link na bio</h2>
+          {!showForm && pages.length === 0 && (
+            <button type="button" onClick={() => setShowForm(true)} style={btnGhost}><Plus size={14} /> Criar a página</button>
+          )}
+        </div>
+        {showForm && <NewLinkPageForm session={session} brands={[]} fixedBrandId={brand.id} onDone={() => setShowForm(false)} />}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {pages.map((p) => (
+            <button key={p.id} type="button" onClick={() => setOpenId(p.id)}
+              style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left", background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "14px 18px", cursor: "pointer" }}>
+              <span style={{ width: 34, height: 34, borderRadius: 6, background: c.bossSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <Link2 size={16} color={c.bossText} strokeWidth={1.8} />
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ ...serif, display: "block", fontSize: 15, color: c.ink }}>{p.displayName || brand.name}</span>
+                <span style={{ ...sans, display: "block", fontSize: 13, color: c.mist, marginTop: 2, overflowWrap: "anywhere" }}>{publicLinkPageUrl(p.slug)}</span>
+              </span>
+              <ChevronRight size={16} color={c.mist} />
+            </button>
+          ))}
+          {!pagesQuery.isLoading && pages.length === 0 && !showForm && (
+            <div style={{ ...sans, fontSize: 14.5, color: c.mist }}>Esta marca ainda não tem página de link na bio.</div>
+          )}
+        </div>
+      </section>
     );
   }
 
