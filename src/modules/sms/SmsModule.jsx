@@ -181,7 +181,7 @@ function useSmsCampaignMessages(campaignId) {
 /* ---------------------------------------------------------
    LIGAR CONTA
 --------------------------------------------------------- */
-function ConnectSmsForm({ brandId }) {
+export function ConnectSmsForm({ brandId }) {
   const [accountSid, setAccountSid] = useState("");
   const [fromNumber, setFromNumber] = useState("");
   const [authToken, setAuthToken] = useState("");
@@ -233,11 +233,11 @@ function ConnectSmsForm({ brandId }) {
 /* ---------------------------------------------------------
    ENVIO AVULSO
 --------------------------------------------------------- */
-function SendSmsModal({ brandId, onClose }) {
+export function SendSmsModal({ brandId, onClose, initialContactId = "", initialPhone = "" }) {
   const contactsQuery = useContactsSms(brandId);
   const sendSms = useSendSms(brandId);
-  const [contactId, setContactId] = useState("");
-  const [phone, setPhone] = useState("");
+  const [contactId, setContactId] = useState(initialContactId);
+  const [phone, setPhone] = useState(initialPhone);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
 

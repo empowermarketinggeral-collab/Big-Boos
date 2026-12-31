@@ -10,7 +10,7 @@ export const BRAND_AREAS = [
   { key: "automacoes", label: "Automações", modules: [{ key: "automacoes", label: "Automações" }] },
   {
     key: "comunicacao", label: "Comunicação",
-    modules: [{ key: "inbox", label: "Todas as conversas" }, { key: "whatsapp", label: "WhatsApp" }, { key: "email", label: "Email" }, { key: "sms", label: "SMS" }],
+    modules: [{ key: "inbox", label: "Conversas" }, { key: "campanhas", label: "Campanhas" }, { key: "canais", label: "Canais e saldo" }],
   },
   { key: "agendamento", label: "Agendamento", modules: [{ key: "agendamento", label: "Agendamento" }] },
   {
@@ -25,7 +25,17 @@ export const BRAND_AREAS = [
 ];
 
 // Módulos que saíram do menu mas cujos links ainda abrem.
-const LEGACY_AREA = { social: "conteudo", "cronograma-conteudos": "conteudo" };
+// WhatsApp, Email e SMS (com modelos, perguntas e custos) abrem-se a partir de
+// Comunicação → Canais e saldo.
+const LEGACY_AREA = { social: "conteudo", "cronograma-conteudos": "conteudo", whatsapp: "comunicacao", email: "comunicacao", sms: "comunicacao" };
+
+// Separadores novos que substituem módulos antigos: a escolha já feita em
+// "O que a cliente vê" para os antigos continua a valer.
+const MODULE_ALIASES = {
+  inbox: ["inbox", "whatsapp"],
+  campanhas: ["campanhas", "whatsapp", "email", "sms"],
+  canais: ["canais", "whatsapp", "email", "sms"],
+};
 
 // Sem escolha feita em "O que este cliente vê", a cliente não vê CRM nem Automações.
 const CLIENT_DEFAULT_HIDDEN = new Set(["crm", "formularios", "automacoes"]);
@@ -42,7 +52,7 @@ export function areaOfModule(moduleKey) {
 export function moduleVisible(moduleKey, brand, role) {
   if (!CLIENT_ROLES.includes(role)) return true;
   const enabled = brand?.enabledModules || [];
-  if (enabled.length) return enabled.includes(moduleKey);
+  if (enabled.length) return (MODULE_ALIASES[moduleKey] || [moduleKey]).some((k) => enabled.includes(k));
   return !CLIENT_DEFAULT_HIDDEN.has(moduleKey);
 }
 

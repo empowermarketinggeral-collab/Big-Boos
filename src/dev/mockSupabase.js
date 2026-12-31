@@ -98,18 +98,31 @@ const FIXTURES = {
     { id: "wm2", conversation_id: "wc1", direction: "outbound", type: "text", body: "Olá Joana, temos às 10h. Quer que reserve?", created_at: iso(-0.09) },
   ],
   email_sends: [
-    { id: "es1", status: "opened", sent_at: iso(-4), created_at: iso(-4), email_campaigns: { name: "Novembro", subject: "As novidades de novembro" } },
+    { id: "es1", contact_id: "c2", status: "opened", sent_at: iso(-4), created_at: iso(-4), email_campaigns: { name: "Novembro", subject: "As novidades de novembro" }, contacts: { id: "c2", name: "Rita Almeida", email: "rita@exemplo.pt", phone: "+351933000111" } },
   ],
   form_submissions: [{ id: "fs1", submitted_at: iso(-40), answers: { a: 1, b: 2, c: 3 }, forms: { name: "Que profissional de estética és?" } }],
   automation_runs: [{ id: "ar1", status: "waiting", next_run_at: iso(2), created_at: iso(-5), automations: { name: "Boas-vindas" }, automation_steps: { type: "action", action_type: "send_email" } }],
   client_packs: [{ id: "cpk1", name: "Pack Brushing, 10 sessões", sessions_total: 10, sessions_used: 6, expires_at: iso(200), status: "active" }],
   contact_tags: [{ created_at: iso(-40), tags: { name: "Lead_LandingPage" } }, { created_at: iso(-30), tags: { name: "Cliente" } }],
   whatsapp_conversations: [
-    { id: "wc1", brand_id: B1, last_inbound_at: iso(-0.1), read_at: null },
-    { id: "wc2", brand_id: B1, last_inbound_at: iso(-0.2), read_at: iso(-0.5) },
-    { id: "wc3", brand_id: B1, last_inbound_at: iso(-1), read_at: iso(-0.9) },
-    { id: "wc4", brand_id: B3, last_inbound_at: iso(-0.05), read_at: null },
+    { id: "wc1", brand_id: B1, contact_id: "c3", contacts: { id: "c3", name: "Joana Pires" }, wa_contact_phone: "+351961112233", last_message_at: iso(-0.09), last_inbound_at: iso(-0.1), read_at: null, window_expires_at: iso(0.8), status: "open" },
+    { id: "wc2", brand_id: B1, contact_id: "c1", contacts: { id: "c1", name: "Marta Ferreira" }, wa_contact_phone: "+351912345678", last_message_at: iso(-2), last_inbound_at: iso(-2), read_at: iso(-1.9), window_expires_at: iso(-1), status: "open" },
+    { id: "wc3", brand_id: B1, contact_id: null, contacts: null, wa_contact_phone: "+351935556677", last_message_at: iso(-3), last_inbound_at: iso(-3), read_at: iso(-2.9), window_expires_at: iso(-2), status: "closed" },
   ],
+  whatsapp_accounts: [{ id: "wa1", brand_id: B1, provider: "twilio", display_phone: "+351 912 000 111", phone_number_id: "+351912000111", status: "connected" }],
+  email_domains: [{ id: "ed1", brand_id: B1, domain: "clinicaaurora.pt", from_name: "Clínica Aurora", from_email: "ola@clinicaaurora.pt", verified: true, reply_to: null }],
+  whatsapp_templates: [
+    { id: "tp1", brand_id: B1, name: "promo_dezembro", status: "approved", body: "Olá {{1}}! Em dezembro a limpeza de pele tem 20% de desconto. Quer marcar?", variables: ["Primeiro nome"], layout: { quickReplies: [{ id: "q1", title: "Quero marcar" }, { id: "q2", title: "Agora não" }] }, created_at: iso(-30) },
+    { id: "tp2", brand_id: B1, name: "lembrete_vaga", status: "pending", body: "Olá {{1}}, abriu uma vaga amanhã.", variables: ["Primeiro nome"], created_at: iso(-2) },
+  ],
+  whatsapp_campaigns: [
+    { id: "wcp1", brand_id: B1, name: "Promo de dezembro", template_id: "tp1", status: "sent", created_at: iso(-6), whatsapp_templates: { name: "promo_dezembro", status: "approved", variables: ["Primeiro nome"] } },
+  ],
+  email_campaigns: [
+    { id: "ec1", brand_id: B1, name: "Newsletter de novembro", subject: "As novidades de novembro", body_html: "Olá {{primeiro_nome|}},", status: "sent", created_at: iso(-4) },
+    { id: "ec2", brand_id: B1, name: "Convite open day", subject: "", body_html: "", status: "draft", created_at: iso(-0.5) },
+  ],
+  sms_messages: [{ id: "sm1", brand_id: B1, contact_id: "c3", body: "Lembrete: amanhã às 10h, limpeza de pele.", status: "delivered", created_at: iso(-1.5), contacts: { id: "c3", name: "Joana Pires", phone: "+351961112233", email: "joana@exemplo.pt" } }],
   creative_options: [{ id: "co1", brand_id: B2, status: "sent" }],
   twilio_account_health: [{ brand_id: B3, status: "suspended" }],
   booking_appointments: [
@@ -313,6 +326,7 @@ export async function invokeFunction(name, body = {}) {
       canSign: !mockSigned,
     };
   }
+  if (name === "messaging-costs") return { summary: { balance: 42.3, monthSpent: 12.4, monthMessages: 310, low: false } };
   if (name === "booking-availability") {
     const base = new Date(`${body.date}T09:00:00`);
     return { slots: [0, 1, 2, 4, 5, 6, 7].map((h) => new Date(base.getTime() + h * 3600000).toISOString()) };
