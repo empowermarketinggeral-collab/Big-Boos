@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, invokeFunction } from "../../lib/supabaseClient.js";
 import { c, sans, serif, display, inputStyle, btnPrimary, btnGhost } from "../../shared/theme.jsx";
 import { Plus, Send, X, Check } from "lucide-react";
+import { TwoStepPanel } from "./TwoStep.jsx";
 
 /* ---------------------------------------------------------
    EQUIPA E ACESSOS
@@ -311,6 +312,7 @@ export function TeamModule({ session }) {
       <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
         <h1 style={{ ...display, fontSize: 30, color: c.ink, margin: "0 0 8px" }}>Equipa e acessos</h1>
         <p style={{ ...sans, fontSize: 14.5, color: c.mist }}>Só quem administra a agência pode convidar pessoas e mudar acessos.</p>
+        <TwoStepPanel session={session} />
       </div>
     );
   }
@@ -340,6 +342,8 @@ export function TeamModule({ session }) {
           <Plus size={16} /> Convidar pessoa
         </button>
       </div>
+
+      <TwoStepPanel session={session} />
 
       {u && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 }}>

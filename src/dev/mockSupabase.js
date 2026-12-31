@@ -346,6 +346,8 @@ const channelStub = { on() { return channelStub; }, subscribe() { return channel
 const session = { user: { id: USER_ID, email: "ana@empower.pt" } };
 // ?login=1 mostra o ecrã de entrada (sem sessão)
 const showLogin = typeof location !== "undefined" && new URLSearchParams(location.search).has("login");
+const mfaParam = typeof location !== "undefined" ? new URLSearchParams(location.search).get("mfa") : null;
+const mockMfa = { enrolled: mfaParam === "code" || mfaParam === "on", level: mfaParam === "on" ? "aal2" : "aal1", requires: mfaParam === "enroll" };
 
 export const supabase = {
   from: (table) => makeBuilder(table),
@@ -400,6 +402,8 @@ export const supabase = {
       { contact_id: "c3", last_at: iso(-0.1), last_kind: "whatsapp", next_booking_at: iso(4) },
       { contact_id: "c4", last_at: iso(-120), last_kind: "marcacao", next_booking_at: null },
     ], error: null });
+    if (name === "my_mfa_status") return Promise.resolve({ data: { enrolled: mockMfa.enrolled, agencyRequires: mockMfa.requires, aal: mockMfa.level, satisfied: true }, error: null });
+    if (name === "agency_set_require_mfa") { mockMfa.requires = !!args.p_on; return Promise.resolve({ data: null, error: null }); }
     if (name === "team_usage") return Promise.resolve({ data: { used: 3, limit: null, plan: null, clients: 2 }, error: null });
     return Promise.resolve({ data: /^(can_|is_)/.test(name) ? true : null, error: null });
   },
@@ -413,6 +417,18 @@ export const supabase = {
     signInWithPassword: async () => ({ error: null }),
     updateUser: async () => ({ error: null }),
     resetPasswordForEmail: async () => ({ error: null }),
+    refreshSession: async () => ({ data: { session }, error: null }),
+    // ?mfa=code pede o código ao entrar; ?mfa=enroll obriga a ativar; ?mfa=on já ativo.
+    mfa: {
+      listFactors: async () => ({ data: { totp: mockMfa.enrolled ? [{ id: "f1", status: "verified", factor_type: "totp" }] : [], all: [] }, error: null }),
+      getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: mockMfa.level, nextLevel: mockMfa.enrolled ? "aal2" : "aal1" }, error: null }),
+      enroll: async () => ({ data: { id: "f1", type: "totp", totp: { secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/BigBoss", qr_code: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="white"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2zM14 14h3v3h-3z" fill="black"/></svg>') } }, error: null }),
+      challengeAndVerify: async ({ code }) => {
+        if (code !== "123456") return { error: { message: "Invalid TOTP code entered" } };
+        mockMfa.enrolled = true; mockMfa.level = "aal2"; return { data: {}, error: null };
+      },
+      unenroll: async () => { mockMfa.enrolled = false; mockMfa.level = "aal1"; return { data: {}, error: null }; },
+    },
   },
   storage: {
     from: () => ({
