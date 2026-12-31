@@ -107,7 +107,7 @@ export default function AgencyToday({ brands, session, onOpenBrand, onNavigate, 
           <section style={{ ...card, padding: "14px 16px" }}>
             <h2 style={{ ...h2, marginBottom: 8 }}>Clientes novos</h2>
             {[
-              ["Propostas à espera de resposta", newClients.data?.proposals, "propostas"],
+              ["Propostas à espera de resposta", newClients.data?.proposals, "clientes-novos"],
               ["Contratos por assinar", newClients.data?.contracts, "contratos"],
               ["Faturas atrasadas", overdue, null],
             ].map(([label, n, go]) => (

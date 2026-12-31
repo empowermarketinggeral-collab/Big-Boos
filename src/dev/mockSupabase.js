@@ -174,6 +174,24 @@ const FIXTURES = {
     { id: "ct7", brand_id: B1, type: "post", platform: ["instagram", "facebook"], title: "Testemunho da Rita", approval_status: "scheduled", scheduled_date: day(1), scheduled_time: "12:30:00", metricool_status: "scheduled", media_urls: [MOCK_IMG("«Voltei a gostar da minha pele»", "lavenderblush")], caption: "Obrigada, Rita.", created_at: iso(-6) },
     { id: "ct8", brand_id: B1, type: "post", platform: ["instagram"], title: "Dia da mãe: vale oferta", approval_status: "published", scheduled_date: day(-4), media_urls: [MOCK_IMG("Vale oferta", "beige")], caption: "Ofereça tempo.", created_at: iso(-12) },
   ],
+  pricing_calculations: [
+    { id: "pc1", agency_id: AGENCY_ID, pricing_type: "recorrente", name: "Gestão de redes", inputs: {}, cost_lines: [], deliverables: [], margin_pct: 38, exclusivity: 1, current_price_practiced: 300, created_at: iso(-90) },
+    { id: "pc2", agency_id: AGENCY_ID, pricing_type: "recorrente", name: "Stories", inputs: {}, cost_lines: [], deliverables: [], margin_pct: 41, exclusivity: 1, current_price_practiced: 120, created_at: iso(-89) },
+    { id: "pc3", agency_id: AGENCY_ID, pricing_type: "recorrente", name: "Agendamento e app das clientes", inputs: {}, cost_lines: [], deliverables: [], margin_pct: 62, exclusivity: 1, current_price_practiced: 100, created_at: iso(-88) },
+    { id: "pc4", agency_id: AGENCY_ID, pricing_type: "recorrente", name: "Reunião mensal e relatório", inputs: {}, cost_lines: [], deliverables: [], margin_pct: 35, exclusivity: 1, current_price_practiced: 50, created_at: iso(-87) },
+  ],
+  proposals: [
+    { id: "pr1", agency_id: AGENCY_ID, client_name: "Café Brisa", slug: "cafe-brisa-1", status: "sent", approval_status: "pending", phases: [{ title: "Diagnóstico", description: "Perceber onde o café está hoje." }, { title: "Estratégia", description: "Posição e plano." }, { title: "Execução", description: "Pôr o plano em prática." }], services: [{ source_id: "pc1", name: "Gestão de redes", price_cents: 30000 }, { source_id: "pc2", name: "Stories", price_cents: 12000 }, { source_id: "pc4", name: "Reunião mensal e relatório", price_cents: 5000 }], total_cents: 47000, period: "mes", view_count: 3, last_viewed_at: iso(-1), created_at: iso(-6) },
+    { id: "pr2", agency_id: AGENCY_ID, client_name: "Ótica Sol", slug: "otica-sol-1", status: "draft", approval_status: "pending", phases: [{ title: "Diagnóstico", description: "" }], services: [], total_cents: null, period: "mes", view_count: 0, created_at: iso(-2) },
+  ],
+  new_clients: [
+    { id: "n1", agency_id: AGENCY_ID, business_name: "Florista Jasmim", person_name: "Joana Reis", email: "joana@jasmim.pt", stage: "reuniao", meeting_at: new Date(Date.now() + 3 * 3600000).toISOString(), created_at: iso(-1), updated_at: iso(0), meetings: { id: "m1", sector: "Florista", how_arrived: "Indicação da Clínica Aurora", relevant_data: "Vende sobretudo para casamentos. Quer encomendas pelo WhatsApp." }, meeting_id: "m1" },
+    { id: "n2", agency_id: AGENCY_ID, business_name: "Café Brisa", person_name: "Pedro Alves", email: "pedro@brisa.pt", stage: "proposta", proposal_id: "pr1", created_at: iso(-7), updated_at: iso(-1), proposals: null },
+    { id: "n3", agency_id: AGENCY_ID, business_name: "Ótica Sol", person_name: "Marta Lima", stage: "proposta", proposal_id: "pr2", created_at: iso(-3), updated_at: iso(-2), proposals: null },
+    { id: "n4", agency_id: AGENCY_ID, business_name: "Padaria Norte", person_name: "Rui Costa", email: "rui@norte.pt", stage: "contrato", contract_id: "k4", created_at: iso(-12), updated_at: iso(-2), proposals: { id: "pr3", slug: "padaria", status: "accepted", services: [{ name: "Gestão de redes", price_cents: 30000 }], total_cents: 30000, period: "mes", accepted_at: iso(-4), accepted_by_name: "Rui Costa" }, contracts: { id: "k4", title: "Contrato de prestação de serviços, Padaria Norte", status: "sent", sent_at: iso(-2), agency_signed_at: iso(-2), counterparty_signed_at: null, counterparty_name: "Rui Costa" } },
+    { id: "n5", agency_id: AGENCY_ID, business_name: "Estúdio Lua", person_name: "Sara Pinto", email: "sara@estudiolua.pt", stage: "marca", contract_id: "k5", created_at: iso(-20), updated_at: iso(-1), proposals: { id: "pr4", slug: "lua", status: "accepted", services: [{ name: "Gestão de redes", price_cents: 30000 }, { name: "Stories", price_cents: 12000 }, { name: "Reunião mensal e relatório", price_cents: 5000 }], total_cents: 47000, period: "mes", accepted_at: iso(-6) }, contracts: { id: "k5", title: "Contrato, Estúdio Lua", status: "signed", sent_at: iso(-3), agency_signed_at: iso(-3), counterparty_signed_at: iso(-1), counterparty_name: "Sara Pinto" } },
+    { id: "n6", agency_id: AGENCY_ID, business_name: "Livraria Cais", person_name: "Tiago", stage: "perdido", lost_reason: "Adiou para o próximo ano", created_at: iso(-40), updated_at: iso(-30) },
+  ],
   brand_agreements: [{ brand_id: B1, service: "Gestão de redes e Agendamento", includes: ["12 publicações por mês (posts, carrosséis e reels)", "Stories 5 dias por semana", "Plano do mês e relatório de resultados", "Uma reunião por mês"], excludes: "Anúncios pagos (orçamento à parte), sessões fotográficas.", price_cents: 45000, period: "mes", start_date: "2026-01-01", renew_date: "2026-12-31", notes: null }],
   brand_monthly_reports: [
     { id: "rep1", brand_id: B1, month: day(0).slice(0, 8) + "01", goal_value: 23, social: { reach: 18400, views: 42100, followers: 312, interactions: 2870, bestPosts: [{ type: "Reel", title: "Antes e depois: coloração", stat: "8 400 visualizações, 52 guardaram" }, { type: "Carrossel", title: "5 erros na manicure em casa", stat: "3 100 pessoas, 210 guardaram" }], bestTimes: "Terças e quintas, das 18:00 às 20:00.", audience: "88% mulheres, sobretudo dos 25 aos 44 anos, de Lisboa." }, business: null, reading: "As manhãs começaram a encher: mais 9 marcações do que no mês anterior, quase todas vindas da campanha por WhatsApp.", next_steps: [{ text: "Lançar o pack das manhãs na app", done: true }, { text: "Pedir 5 testemunhos por WhatsApp", done: false }], sent_at: null, updated_at: iso(-1) },
@@ -219,6 +237,8 @@ const FIXTURES = {
   ],
   plans: [],
 };
+FIXTURES.new_clients[1].proposals = FIXTURES.proposals[0];
+FIXTURES.new_clients[2].proposals = FIXTURES.proposals[1];
 
 // App das clientes (/app/aurora) e página pública (/agendar/aurora)
 const PUBLIC_PAGE = {
@@ -321,6 +341,9 @@ export const supabase = {
       return Promise.resolve({ data: { submissionId: "sub-demo", score, band }, error: null });
     }
     if (name === "brand_month_stats") return Promise.resolve({ data: { visits: 214, visitsPrev: 196, noShows: 11, noShowsPrev: 14, revenue: 9840, revenuePrev: 9190, leads: 63, leadsPrev: 53 }, error: null });
+    if (name === "proposal_public") { const pr = FIXTURES.proposals.find((x) => x.slug === args.p_slug && x.status !== "draft"); return Promise.resolve({ data: pr ? { ...pr, accepted_at: pr.accepted_at || null, agency_name: "Empower Marketing" } : null, error: null }); }
+    if (name === "proposal_accept") return Promise.resolve({ data: { accepted_at: new Date().toISOString() }, error: null });
+    if (name === "new_client_link_contract") return Promise.resolve({ data: null, error: null });
     if (name === "brand_report_send") { const r = FIXTURES.brand_monthly_reports[0]; r.sent_at = new Date().toISOString(); return Promise.resolve({ data: r, error: null }); }
     if (name === "booking_public_page") return Promise.resolve({ data: args.p_slug === "aurora" ? PUBLIC_PAGE : null, error: null });
     if (name === "client_portal_data") return Promise.resolve({ data: PORTAL, error: null });
