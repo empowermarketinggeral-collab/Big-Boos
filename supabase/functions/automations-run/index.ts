@@ -143,7 +143,9 @@ async function emailLink(brandId, contactId, action, extra = {}) {
   return `${CLICK_BASE}?p=${p}&s=${await signLink(p)}${action === "o" ? "&o=1" : ""}`;
 }
 
-async function renderTrackedLinks(text, brandId, contact) {
+// sendId (migração 126): o id do envio em email_sends, para a abertura e o
+// clique contarem por envio ("Abriu o email?" no quadro).
+async function renderTrackedLinks(text, brandId, contact, sendId = null) {
   if (!text || !contact) return text;
   let out = text;
   if (out.includes("{{anular_subscricao}}")) {
@@ -161,6 +163,7 @@ async function renderTrackedLinks(text, brandId, contact) {
       target = String(value);
     }
     const extra = {};
+    if (sendId) extra.e = sendId;
     if (tag) extra.t = tag;
     if (target) extra.u = target;
     out = out.replace(m[0], await emailLink(brandId, contact.id, "c", extra));
@@ -525,17 +528,19 @@ async function runAction(admin, brandId, step, contact) {
     case "send_email": {
       if (!contact?.email) throw new Error("O contacto não tem email.");
       const subject = renderTemplate(config.subject || "", contact);
-      const rendered = renderTemplate(await renderTrackedLinks(config.body || "", brandId, contact), contact);
+      const sendId = crypto.randomUUID();
+      const rendered = renderTemplate(await renderTrackedLinks(config.body || "", brandId, contact, sendId), contact);
       const preheader = config.preheader ? renderTemplate(config.preheader, contact) : "";
       assertNoPlaceholders(subject, rendered, preheader);
       const { html, text } = buildEmailBodies(rendered, preheader, config.button || null);
       const unsubscribe = await emailLink(brandId, contact.id, "u");
-      const openPixel = `<img src="${await emailLink(brandId, contact.id, "o")}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
+      const openPixel = `<img src="${await emailLink(brandId, contact.id, "o", { e: sendId })}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
       const result = await sendEmailViaResend(admin, brandId, contact.email, subject, html + openPixel, text, {
         "List-Unsubscribe": `<${unsubscribe}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       });
       await admin.from("email_sends").insert({
+        id: sendId,
         brand_id: brandId,
         automation_step_id: step.id,
         contact_id: contact.id,
@@ -612,19 +617,188 @@ async function runAction(admin, brandId, step, contact) {
   }
 }
 
+// Registo por passo (migração 126) — dá os números de cada bloco do quadro.
+// Se a tabela ainda não existir, o motor continua a correr na mesma.
+async function logStep(admin, run, step, outcome, detail = null) {
+  const { error } = await admin.from("automation_step_log").insert({
+    brand_id: run.brand_id, automation_id: run.automation_id, run_id: run.id,
+    step_id: step.id, contact_id: run.contact_id || null, outcome, detail: detail ? String(detail).slice(0, 500) : null,
+  });
+  if (error && !/automation_step_log/.test(error.message)) console.error("automations-run: registo do passo", error.message);
+}
+
+// Decisão "sim ou não" (passo do tipo 'condition', config.check):
+//   { kind: "tag", tagId }                         tem a tag
+//   { kind: "field", field, equals?, empty? }      campo da ficha
+//   { kind: "replied_whatsapp" }                   respondeu no WhatsApp depois de entrar
+//   { kind: "opened_email", stepId? }              abriu o email (do passo indicado, ou de qualquer email deste fluxo)
+//   { kind: "clicked_email", stepId? }             clicou num link desse email
+async function evaluateCondition(admin, run, contact, step) {
+  const check = step.config?.check || {};
+  if (check.kind === "split") {
+    // Teste A/B: "sim" = caminho A, com a percentagem indicada (50 por omissão).
+    const percent = Math.min(100, Math.max(0, Number(check.percent ?? 50)));
+    return Math.random() * 100 < percent;
+  }
+  if (!contact) return false;
+  switch (check.kind) {
+    case "tag": {
+      if (!check.tagId) return false;
+      const { data } = await admin.from("contact_tags").select("tag_id").eq("contact_id", contact.id).eq("tag_id", check.tagId).limit(1);
+      return !!(data && data.length);
+    }
+    case "field":
+      return conditionHolds(contact, { field: check.field, equals: check.equals, empty: check.empty });
+    case "consent_email":
+      return !!contact.opted_in_email;
+    case "replied_whatsapp": {
+      const convIds = await contactConversationIds(admin, run.brand_id, contact);
+      if (!convIds.length) return false;
+      const { count } = await admin
+        .from("whatsapp_messages")
+        .select("id", { count: "exact", head: true })
+        .in("conversation_id", convIds)
+        .eq("direction", "inbound")
+        .gt("created_at", run.created_at);
+      return !!(count && count > 0);
+    }
+    case "opened_email":
+    case "clicked_email": {
+      let query = admin.from("email_sends").select("id, status, opened_at, clicked_at").eq("contact_id", contact.id).gte("created_at", run.created_at);
+      if (check.stepId) query = query.eq("automation_step_id", check.stepId);
+      else {
+        const { data: mailSteps } = await admin.from("automation_steps").select("id").eq("automation_id", run.automation_id).eq("action_type", "send_email");
+        const ids = (mailSteps || []).map((m) => m.id);
+        if (!ids.length) return false;
+        query = query.in("automation_step_id", ids);
+      }
+      const { data } = await query;
+      return (data || []).some((m) => (check.kind === "clicked_email"
+        ? m.clicked_at || m.status === "clicked"
+        : m.opened_at || m.clicked_at || m.status === "opened" || m.status === "clicked"));
+    }
+    default:
+      throw new Error("Decisão sem pergunta escolhida.");
+  }
+}
+
+// Conversas de WhatsApp do contacto (ligadas à ficha ou pelo número).
+async function contactConversationIds(admin, brandId, contact) {
+  const ids = new Set();
+  const { data: byContact } = await admin.from("whatsapp_conversations").select("id").eq("brand_id", brandId).eq("contact_id", contact.id);
+  for (const c of byContact || []) ids.add(c.id);
+  if (contact.phone) {
+    const { data: byPhone } = await admin.from("whatsapp_conversations").select("id").eq("brand_id", brandId).eq("wa_contact_phone", contact.phone);
+    for (const c of byPhone || []) ids.add(c.id);
+  }
+  return [...ids];
+}
+
+// ---------------------------------------------------------
+// Bloco "Pergunta com botões" (ask_question, migração 126).
+// config: { questionId, templateName?, timeoutMinutes? (2 dias por omissão) }
+// 1.ª vez: envia a pergunta — no modelo aprovado (templateName, com os mesmos
+// botões) ou, dentro das 24h, no conteúdo da pergunta (content_sid) — e fica à
+// espera. Depois, de 5 em 5 minutos, procura a resposta (botão ou texto igual a
+// uma opção, como o twilio-whatsapp-webhook) e devolve o caminho: id da opção,
+// "timeout" se passou o prazo, ou null se ainda não respondeu.
+// As tags e as perguntas seguintes continuam a ser tratadas pelo webhook.
+// ---------------------------------------------------------
+const QUESTION_POLL_MINUTES = 5;
+
+async function sendQuestion(admin, brandId, step, contact) {
+  const config = step.config || {};
+  if (!contact?.phone) throw new Error(`Contacto "${contact?.name || contact?.id || "desconhecido"}" sem telefone.`);
+  const { data: q } = await admin.from("whatsapp_questions").select("*").eq("id", config.questionId || "").eq("brand_id", brandId).maybeSingle();
+  if (!q) throw new Error("A pergunta deste bloco já não existe.");
+  if (config.templateName) {
+    const { data: tpl } = await admin
+      .from("whatsapp_templates")
+      .select("name, language, body, status, twilio_content_sid")
+      .eq("brand_id", brandId)
+      .eq("name", config.templateName)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!tpl) throw new Error(`O modelo "${config.templateName}" ainda não está aprovado.`);
+    const values = (config.templateVariables || []).map((v) => renderTemplate(String(v), contact));
+    const text = (tpl.body || q.body || "").replace(/\{\{(\d+)\}\}/g, (_m, n) => values[Number(n) - 1] ?? "");
+    await sendWhatsappText(admin, brandId, contact.phone, text, tpl, values);
+  } else {
+    if (!q.content_sid) throw new Error("Esta pergunta precisa de um modelo aprovado com os botões (a primeira mensagem fora das 24 horas).");
+    const convIds = await contactConversationIds(admin, brandId, contact);
+    const { data: convs } = convIds.length
+      ? await admin.from("whatsapp_conversations").select("last_inbound_at").in("id", convIds)
+      : { data: [] };
+    const last = Math.max(0, ...(convs || []).map((c) => (c.last_inbound_at ? new Date(c.last_inbound_at).getTime() : 0)));
+    if (Date.now() - last > 24 * 3600000) throw new Error("Passaram mais de 24 horas desde a última mensagem da pessoa: escolhe um modelo aprovado com os botões.");
+    await sendWhatsappText(admin, brandId, contact.phone, q.body, { name: null, twilio_content_sid: q.content_sid }, []);
+  }
+  // Para a resposta escrita também contar (texto igual a uma opção).
+  const { data: state } = await admin.from("whatsapp_question_state").select("queue").eq("contact_id", contact.id).maybeSingle();
+  await admin.from("whatsapp_question_state").upsert({
+    contact_id: contact.id, brand_id: brandId, last_question_id: q.id, queue: state?.queue || [], updated_at: new Date().toISOString(),
+  }, { onConflict: "contact_id" });
+}
+
+async function questionAnswer(admin, run, step, contact) {
+  const config = step.config || {};
+  const since = run.step_started_at;
+  const { data: q } = await admin.from("whatsapp_questions").select("options").eq("id", config.questionId || "").eq("brand_id", run.brand_id).maybeSingle();
+  const options = (q?.options || []);
+  if (contact && since && options.length) {
+    const convIds = await contactConversationIds(admin, run.brand_id, contact);
+    if (convIds.length) {
+      const { data: msgs } = await admin
+        .from("whatsapp_messages")
+        .select("body, type, created_at")
+        .in("conversation_id", convIds)
+        .eq("direction", "inbound")
+        .gt("created_at", since)
+        .order("created_at", { ascending: true })
+        .limit(50);
+      const n = (v) => normalize(v);
+      for (const m of msgs || []) {
+        const opt = options.find((o) => n(o.title) === n(m.body) || (o.description && n(o.description) === n(m.body)));
+        if (opt) return String(opt.id);
+      }
+    }
+  }
+  const timeout = Number(config.timeoutMinutes || 2880);
+  if (since && Date.now() - new Date(since).getTime() >= timeout * 60000) return "timeout";
+  return null;
+}
+
 async function processRun(admin, run) {
-  const { data: steps } = await admin
+  const { data: allSteps } = await admin
     .from("automation_steps")
     .select("*")
     .eq("automation_id", run.automation_id)
     .order("position", { ascending: true });
 
-  if (!steps || steps.length === 0) {
+  if (!allSteps || allSteps.length === 0) {
     await admin.from("automation_runs").update({ status: "completed" }).eq("id", run.id);
     return;
   }
 
-  let idx = run.current_step_id ? steps.findIndex((s) => s.id === run.current_step_id) : -1;
+  // Linha principal = passos sem parent_step_id. Caminhos de um bloco
+  // (migração 126) = passos com parent_step_id = esse bloco e config.path:
+  // "yes" numa decisão (o "não" segue pela linha principal), o id do botão
+  // ou "timeout" numa pergunta com botões.
+  const byId = new Map(allSteps.map((s) => [s.id, s]));
+  const pathOf = (s) => s.config?.path || "yes";
+  const main = allSteps.filter((s) => !s.parent_step_id);
+  const childrenOf = (parentId, path) => allSteps.filter((s) => s.parent_step_id === parentId && pathOf(s) === path);
+  const listFor = (s) => (s?.parent_step_id ? childrenOf(s.parent_step_id, pathOf(s)) : main);
+  // No fim de um caminho: volta ao fluxo principal (config.rejoin; por omissão
+  // só nas perguntas com botões) ou termina.
+  const rejoins = (block) => block?.config?.rejoin ?? (block?.action_type === "ask_question");
+
+  const currentStep = run.current_step_id ? byId.get(run.current_step_id) || null : null;
+  let list = currentStep ? listFor(currentStep) : main;
+  let idx = currentStep ? list.findIndex((s) => s.id === currentStep.id) : -1;
+  let parent = currentStep?.parent_step_id ? byId.get(currentStep.parent_step_id) || null : null;
 
   let contact = null;
   if (run.contact_id) {
@@ -640,23 +814,57 @@ async function processRun(admin, run) {
     return;
   }
 
+  let resumeStepId = null;
+  if (currentStep && run.repeat_current) {
+    // Volta a este mesmo passo (email adiado, pergunta à espera de resposta).
+    idx -= 1;
+    resumeStepId = currentStep.id;
+    await admin.from("automation_runs").update({ repeat_current: false }).eq("id", run.id);
+  } else if (currentStep && currentStep.type === "wait" && run.status === "waiting") {
+    await logStep(admin, run, currentStep, "done");
+  }
+
+  const fail = async (step, err) => {
+    await logStep(admin, run, step, "failed", err?.message || err);
+    await admin
+      .from("automation_runs")
+      .update({ status: "failed", current_step_id: step.id, error: String(err?.message || err) })
+      .eq("id", run.id);
+  };
+  const enterPath = (block, path) => {
+    parent = block;
+    list = childrenOf(block.id, path);
+    idx = -1;
+  };
+
   while (true) {
     idx++;
-    if (idx >= steps.length) {
-      await admin.from("automation_runs").update({ status: "completed", current_step_id: steps[steps.length - 1].id }).eq("id", run.id);
+    if (idx >= list.length) {
+      if (parent && rejoins(parent)) {
+        // Fim do caminho: continua no passo a seguir ao bloco.
+        const block = parent;
+        list = listFor(block);
+        idx = list.findIndex((s) => s.id === block.id);
+        parent = block.parent_step_id ? byId.get(block.parent_step_id) || null : null;
+        continue;
+      }
+      const last = list[list.length - 1] || parent || main[main.length - 1];
+      await admin.from("automation_runs").update({ status: "completed", current_step_id: last?.id || null }).eq("id", run.id);
       return;
     }
-    const step = steps[idx];
+    const step = list[idx];
+    const resuming = resumeStepId === step.id;
+    resumeStepId = null;
 
     if (step.type === "wait") {
       let nextRunAt;
       if (step.config?.untilField) {
         try {
           const target = computeUntilFieldTime(contact, step.config);
-          if (!target) continue;
+          if (!target) { await logStep(admin, run, step, "skipped", "Data já passou"); continue; }
           nextRunAt = target;
         } catch (err) {
-          await admin.from("automation_runs").update({ status: "failed", current_step_id: step.id, error: String(err?.message || err) }).eq("id", run.id);
+          await fail(step, err);
           return;
         }
       } else {
@@ -664,9 +872,55 @@ async function processRun(admin, run) {
       }
       await admin
         .from("automation_runs")
-        .update({ status: "waiting", current_step_id: step.id, next_run_at: nextRunAt.toISOString() })
+        .update({ status: "waiting", current_step_id: step.id, next_run_at: nextRunAt.toISOString(), repeat_current: false })
         .eq("id", run.id);
       return;
+    }
+
+    if (step.type === "condition") {
+      let yes;
+      try {
+        yes = await evaluateCondition(admin, run, contact, step);
+      } catch (err) {
+        await fail(step, err);
+        return;
+      }
+      await logStep(admin, run, step, yes ? "yes" : "no");
+      // "Sim" entra no caminho do bloco; "não" continua pela linha em que o bloco está.
+      if (yes) enterPath(step, "yes");
+      continue;
+    }
+
+    if (step.type === "action" && step.action_type === "ask_question") {
+      try {
+        // Sem hora de início (1.ª vez ou "Tentar outra vez"), envia a pergunta.
+        if (!resuming || !run.step_started_at) {
+          await sendQuestion(admin, run.brand_id, step, contact);
+          await admin
+            .from("automation_runs")
+            .update({
+              status: "waiting", current_step_id: step.id, repeat_current: true,
+              step_started_at: new Date().toISOString(),
+              next_run_at: new Date(Date.now() + QUESTION_POLL_MINUTES * 60000).toISOString(),
+            })
+            .eq("id", run.id);
+          return;
+        }
+        const path = await questionAnswer(admin, run, step, contact);
+        if (!path) {
+          await admin
+            .from("automation_runs")
+            .update({ status: "waiting", current_step_id: step.id, repeat_current: true, next_run_at: new Date(Date.now() + QUESTION_POLL_MINUTES * 60000).toISOString() })
+            .eq("id", run.id);
+          return;
+        }
+        await logStep(admin, run, step, "done", `path:${path}`);
+        enterPath(step, path);
+        continue;
+      } catch (err) {
+        await fail(step, err);
+        return;
+      }
     }
 
     if (step.type === "action") {
@@ -674,49 +928,74 @@ async function processRun(admin, run) {
       //   { field: "x" }                 corre só se o campo x estiver preenchido
       //   { field: "x", equals: "sim" }  corre só se x = "sim" (sem maiúsculas/acentos a contar)
       //   { field: "x", empty: true }    corre só se x estiver vazio
-      if (step.config?.onlyIf && !conditionHolds(contact, step.config.onlyIf)) continue;
+      if (step.config?.onlyIf && !conditionHolds(contact, step.config.onlyIf)) { await logStep(admin, run, step, "skipped", "Condição do passo"); continue; }
       // config.requireConsent: email de marketing — sem consentimento, salta.
-      if (step.config?.requireConsent && !contact?.opted_in_email) continue;
+      if (step.config?.requireConsent && !contact?.opted_in_email) { await logStep(admin, run, step, "skipped", "Sem consentimento de email"); continue; }
       if (step.action_type === "send_email") {
         const deferUntil = await emailDeferral(admin, contact, automation?.trigger_config, step);
         if (deferUntil) {
           // Volta a este passo na próxima janela / quando houver folga semanal.
           await admin
             .from("automation_runs")
-            .update({ status: "waiting", current_step_id: idx > 0 ? steps[idx - 1].id : null, next_run_at: deferUntil.toISOString() })
+            .update({ status: "waiting", current_step_id: step.id, repeat_current: true, next_run_at: deferUntil.toISOString() })
             .eq("id", run.id);
           return;
         }
       }
       try {
         await runAction(admin, run.brand_id, step, contact);
+        await logStep(admin, run, step, "done");
       } catch (err) {
         // Passo opcional (ex.: email a um contacto sem email): regista o erro e continua.
         if (step.config?.optional) {
+          await logStep(admin, run, step, "skipped", err?.message || err);
           await admin.from("automation_runs").update({ error: `Passo opcional ignorado: ${String(err?.message || err)}` }).eq("id", run.id);
           continue;
         }
-        await admin
-          .from("automation_runs")
-          .update({ status: "failed", current_step_id: step.id, error: String(err?.message || err) })
-          .eq("id", run.id);
+        await fail(step, err);
         return;
       }
       continue; // já corre o passo seguinte, sem esperar pelo próximo ciclo do cron
     }
 
-    // "condition" ainda não tem UI — falha em vez de ficar preso para sempre.
-    await admin
-      .from("automation_runs")
-      .update({ status: "failed", current_step_id: step.id, error: `Tipo de passo não suportado: ${step.type}` })
-      .eq("id", run.id);
+    await fail(step, new Error(`Tipo de passo não suportado: ${step.type}`));
     return;
   }
 }
 
-Deno.serve(async () => {
+// Porta do cron (migração 127): só aceita a chave service role que o pg_cron
+// envia no Authorization. Sem ela qualquer pessoa podia chamar a função.
+function safeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// A chave do Vault pode não ser igual, letra a letra, à que a função recebe
+// (chave nova "sb_secret_…" contra a antiga em JWT): nesse caso confirma-a
+// no próprio Supabase.
+async function isServiceKey(bearer, serviceRoleKey) {
+  if (!bearer) return false;
+  if (serviceRoleKey && safeEqual(bearer, serviceRoleKey)) return true;
+  try {
+    const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/admin/users?page=1&per_page=1`, {
+      headers: { apikey: bearer, Authorization: `Bearer ${bearer}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!(await isServiceKey(bearer, serviceRoleKey || ""))) {
+    return new Response(JSON.stringify({ error: "Sem permissão." }), { status: 401, headers: { "Content-Type": "application/json" } });
+  }
   const admin = createClient(supabaseUrl, serviceRoleKey);
 
   const { data: dueRuns, error } = await admin
@@ -730,8 +1009,28 @@ Deno.serve(async () => {
     return new Response(JSON.stringify({ error: error.message }), { status: 500 });
   }
 
+  // Reserva cada execução antes de a tratar: empurra next_run_at 10 minutos
+  // só se ninguém lhe tocou entretanto. Duas chamadas ao mesmo tempo nunca
+  // tratam a mesma pessoa (nada de emails ou WhatsApps repetidos). Se a
+  // função cair a meio, a execução volta a ser apanhada ao fim da reserva.
+  let processed = 0;
   for (const run of dueRuns || []) {
-    await processRun(admin, run);
+    const lease = new Date(Date.now() + 10 * 60000).toISOString();
+    const { data: claimed } = await admin
+      .from("automation_runs")
+      .update({ next_run_at: lease })
+      .eq("id", run.id)
+      .eq("status", "waiting")
+      .eq("next_run_at", run.next_run_at)
+      .select("id")
+      .maybeSingle();
+    if (!claimed) continue;
+    try {
+      await processRun(admin, run);
+      processed++;
+    } catch (err) {
+      console.error("automations-run: execução", run.id, String(err?.message || err));
+    }
   }
 
   // Agrupa as execuções que falharam neste ciclo (e nos anteriores, se
@@ -740,7 +1039,7 @@ Deno.serve(async () => {
   const { data: notified, error: notifyError } = await admin.rpc("notify_automation_failures");
   if (notifyError) console.error("automations-run: falha ao agrupar notificações", notifyError.message);
 
-  return new Response(JSON.stringify({ processed: dueRuns?.length || 0, notificationsCreated: notified ?? 0 }), {
+  return new Response(JSON.stringify({ processed, notificationsCreated: notified ?? 0 }), {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });

@@ -2,7 +2,7 @@
 //
 // O motor (automations-run) gera links assinados:
 //   ?p=<dados em base64url>&s=<assinatura HMAC>
-//   dados: { b: marca, c: contacto, a: "c" | "o" | "u", t?: tag, u?: URL }
+//   dados: { b: marca, c: contacto, a: "c" | "o" | "u", t?: tag, u?: URL, e?: id do envio em email_sends }
 //     a = "c"  clique: põe a tag t (se existir na marca), regista a interação
 //              e redireciona para u (ou para a página "escolha registada")
 //     a = "o"  abertura (pixel 1x1): +1 ponto até 10 e regista a interação
@@ -114,7 +114,28 @@ Deno.serve(async (req) => {
 
   const { data: contact } = await admin.from("contacts").select("id, email_open_points").eq("id", data.c).eq("brand_id", data.b).maybeSingle();
 
+  // Envio (migração 126): links e pixel dos emails das automações levam o id
+  // do envio (e). Marca a abertura/clique nesse envio, só se for deste
+  // contacto e desta marca. Se a migração ainda não correu, não faz nada.
+  const markSend = async (kind) => {
+    if (!contact || typeof data.e !== "string" || !/^[0-9a-f-]{36}$/i.test(data.e)) return;
+    const now = new Date().toISOString();
+    const { data: send } = await admin.from("email_sends").select("id, status, opened_at, clicked_at")
+      .eq("id", data.e).eq("contact_id", contact.id).eq("brand_id", data.b).maybeSingle();
+    if (!send) return;
+    const patch = {};
+    if (!send.opened_at) patch.opened_at = now;
+    if (kind === "c" && !send.clicked_at) patch.clicked_at = now;
+    if (kind === "c" && send.status !== "clicked") patch.status = "clicked";
+    else if (kind === "o" && ["queued", "sent", "delivered"].includes(send.status)) patch.status = "opened";
+    if (Object.keys(patch).length) {
+      const { error } = await admin.from("email_sends").update(patch).eq("id", send.id);
+      if (error) console.error("email-click: envio", error.message);
+    }
+  };
+
   if (data.a === "o") {
+    await markSend("o");
     if (contact) {
       await admin.rpc("mark_contact_engaged", { p_contact_id: contact.id });
       if ((contact.email_open_points || 0) < 10) {
@@ -126,6 +147,7 @@ Deno.serve(async (req) => {
   }
 
   // Clique
+  await markSend("c");
   if (contact) {
     await admin.rpc("mark_contact_engaged", { p_contact_id: contact.id });
     if (data.t) {
