@@ -1044,7 +1044,7 @@ export function PublicFormPage() {
       const { data, error: err } = await supabase.rpc("submit_quiz_response", { p_form_id: state.form.id, p_answers: answers });
       setSubmitting(false);
       if (err) {
-        setError("Não foi possível enviar. Tenta novamente.");
+        setError(/Demasiadas/.test(err.message || "") ? err.message : "Não foi possível enviar. Tenta novamente.");
         return;
       }
       setQuizResult({ score: data?.score ?? 0, band: data?.band || null });
@@ -1059,7 +1059,7 @@ export function PublicFormPage() {
     });
     setSubmitting(false);
     if (err) {
-      setError("Não foi possível enviar. Tenta novamente.");
+      setError(/Demasiadas/.test(err.message || "") ? err.message : "Não foi possível enviar. Tenta novamente.");
       return;
     }
     setSubmitted(true);

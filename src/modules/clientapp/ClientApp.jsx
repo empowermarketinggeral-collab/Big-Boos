@@ -8,6 +8,7 @@ import {
   MessageCircle, AlertTriangle, Shield, ShieldAlert, Pencil, Clock, Sparkles, Bell, Smartphone, Heart, Copy, Check,
 } from "lucide-react";
 import BookingFlow from "../booking/BookingFlow.jsx";
+import { useTurnstile } from "../../shared/Turnstile.jsx";
 import { usePublicBookingPage, money, capitalize, brandThemeVars, brandStyle, T, STANDALONE_SLUG, appPath, bookingPath } from "../booking/publicBooking.js";
 
 /* ---------------------------------------------------------
@@ -200,25 +201,27 @@ function AuthScreen({ page, style }) {
   const [notice, setNotice] = useState("");
   const redirectTo = `${window.location.origin}${appPath(brand.slug)}`;
   const go = (m) => { setMode(m); setError(""); setNotice(""); };
+  const captcha = useTurnstile();
 
   const submit = async (e) => {
     e.preventDefault();
     setError(""); setNotice("");
     if (!email.trim()) return setError("Indique o seu email.");
+    if (captcha.waiting) return setError(captcha.waitingMessage);
     setBusy(true);
     try {
       if (mode === "login") {
-        const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password, options: captcha.authOptions() });
         if (err) throw err;
       } else if (mode === "signup") {
         if (!name.trim()) throw new Error("Indique o seu nome.");
-        if (phone.replace(/D/g, "").length < 9) throw new Error("Indique o seu telemóvel: é por ele que encontramos o seu histórico.");
+        if (phone.replace(/\D/g, "").length < 9) throw new Error("Indique o seu telemóvel: é por ele que encontramos o seu histórico.");
         if (password.length < 6) throw new Error("A palavra-passe tem de ter pelo menos 6 caracteres.");
         const { data, error: err } = await supabase.auth.signUp({
           email: email.trim(), password,
           // app_brand: os modelos de email do Supabase usam-no para falar em nome
           // da marca (as contas da equipa não o têm e recebem o texto do Big Boss).
-          options: { emailRedirectTo: redirectTo, data: { name: name.trim(), phone: phone.trim(), app_brand: brand.name } },
+          options: captcha.authOptions({ emailRedirectTo: redirectTo, data: { name: name.trim(), phone: phone.trim(), app_brand: brand.name } }),
         });
         if (err) throw err;
         if (data.user && data.user.identities?.length === 0) {
@@ -228,13 +231,14 @@ function AuthScreen({ page, style }) {
           setNotice(`Enviámos um email para ${email.trim()}. Abra o link para confirmar a conta e voltará aqui já com sessão iniciada.`);
         }
       } else {
-        const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+        const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), captcha.authOptions({ redirectTo }));
         if (err) throw err;
         setNotice("Se este email tiver conta, recebe um link para escolher uma nova palavra-passe.");
       }
     } catch (err) {
       setError(authMessage(err));
     } finally {
+      captcha.reset();
       setBusy(false);
     }
   };
@@ -256,6 +260,7 @@ function AuthScreen({ page, style }) {
         {mode !== "forgot" && (
           <Field label="Palavra-passe" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} />
         )}
+        {captcha.widget}
         {error && <div style={{ fontSize: 14.5, color: c.rose }}>{error}</div>}
         {notice && <div style={{ fontSize: 14.5, color: T.ink, background: T.soft, borderRadius: 10, padding: "12px 14px", lineHeight: 1.5 }}>{notice}</div>}
         <AccentButton type="submit" disabled={busy}>

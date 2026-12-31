@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useTurnstile } from "./shared/Turnstile.jsx";
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "./lib/supabaseClient.js";
@@ -9211,6 +9212,7 @@ function LoginPage() {
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotError, setForgotError] = useState("");
+  const captcha = useTurnstile();
 
   const submit = async (e) => {
     e.preventDefault();
@@ -9218,12 +9220,18 @@ function LoginPage() {
       setError(t("login.fillFields"));
       return;
     }
+    if (captcha.waiting) {
+      setError(captcha.waitingMessage);
+      return;
+    }
     setError("");
     setLoading(true);
     const { error: authError } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
+      options: captcha.authOptions(),
     });
+    captcha.reset();
     setLoading(false);
     if (authError) {
       const key = AUTH_ERROR_KEYS[authError.message];
@@ -9238,10 +9246,16 @@ function LoginPage() {
       setForgotError(t("login.enterEmail"));
       return;
     }
+    if (captcha.waiting) {
+      setForgotError(captcha.waitingMessage);
+      return;
+    }
     setForgotError("");
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-      forgotEmail.trim()
+      forgotEmail.trim(),
+      captcha.authOptions()
     );
+    captcha.reset();
     if (resetError) {
       setForgotError(resetError.message);
       return;
@@ -9325,6 +9339,8 @@ function LoginPage() {
               )}
             </div>
           )}
+
+          {captcha.widget}
 
           {error && (
             <div style={{ ...sans, fontSize: 13.5, color: c.rose, background: c.roseSoft, borderRadius: 6, padding: "8px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 6 }}>
