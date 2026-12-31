@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { getParam, setParams } from "../../shared/urlState.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../../lib/supabaseClient.js";
 import { c, sans, serif, Eyebrow, Modal, inputStyle, btnPrimary, btnGhost, display } from "../../shared/theme.jsx";
@@ -18,7 +19,7 @@ const ContractEditor = lazy(() => import("./ContractEditor.jsx"));
    contract-sign. O botão "Assinar e enviar" congela o texto.
 --------------------------------------------------------- */
 
-const STARTER_HTML = `<h1>Contrato de Prestação de Serviços</h1>
+export const STARTER_HTML = `<h1>Contrato de Prestação de Serviços</h1>
 <p>Entre <strong>[Nome da agência]</strong>, com sede em [morada], NIF [NIF], adiante designada por <strong>Prestador</strong>, e <strong>[Nome do cliente]</strong>, com sede em [morada], NIF [NIF], adiante designado por <strong>Cliente</strong>, é celebrado o presente contrato, que se rege pelas cláusulas seguintes.</p>
 <h2>Cláusula 1.ª — Objeto</h2>
 <p>[Descrição dos serviços a prestar.]</p>
@@ -241,11 +242,18 @@ function ContractEditPage({ session, contract, onBack, onOpen }) {
 --------------------------------------------------------- */
 export default function ContractsModule({ session }) {
   const contractsQuery = useContracts();
-  const [view, setView] = useState({ type: "list" }); // list | edit(id|null) | view(id)
+  // ?contrato=<id> abre esse contrato (vem dos Clientes novos).
+  const [view, setView] = useState(() => (getParam("contrato") ? { type: "view", id: getParam("contrato") } : { type: "list" })); // list | edit(id|null) | view(id)
   const [filter, setFilter] = useState("all");
 
   const contracts = contractsQuery.data || [];
   const current = view.id ? contracts.find((ct) => ct.id === view.id) : null;
+  useEffect(() => {
+    if (view.type === "view" && current?.status === "draft" && getParam("contrato")) setView({ type: "edit", id: current.id });
+  }, [view.type, current?.status, current?.id]);
+  useEffect(() => {
+    if (view.type === "list" && getParam("contrato")) setParams({ contrato: null });
+  }, [view.type]);
 
   let body;
   if (view.type === "edit" && (view.id === null || current)) {

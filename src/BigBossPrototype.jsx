@@ -44,9 +44,11 @@ import { BrandRuler, AreaTabs, MobileBar, AREA_ICONS, openArea, useAreaBadges } 
 import ContentModule from "./modules/content/ContentModule.jsx";
 import IdentityModule from "./modules/brand/IdentityModule.jsx";
 import ResultsModule from "./modules/brand/ResultsModule.jsx";
+import NewClientsModule from "./modules/newclients/NewClientsModule.jsx";
 import ContractBillingModule from "./modules/billing/ContractBillingModule.jsx";
 import { BRAND_AREAS, visibleAreas, areaOfModule, moduleVisible, CLIENT_ROLES } from "./modules/home/navAreas.js";
-import { c, sans, serif, StatusDot, Eyebrow, ChartCard, CAN_MANAGE_ROLES, Modal, btnPrimary, btnGhost, display } from "./shared/theme.jsx";
+import { calcTotals, mapProductRow } from "./shared/pricing.js";
+import { c, sans, serif, StatusDot, Eyebrow, ChartCard, CAN_MANAGE_ROLES, Modal, btnPrimary, btnGhost, display, inputStyle } from "./shared/theme.jsx";
 
 /* ---------------------------------------------------------
    TOKENS — versão leve
@@ -2166,20 +2168,6 @@ function extractPricingInputs(product) {
   return inputs;
 }
 
-function mapProductRow(row) {
-  return {
-    id: row.id,
-    type: row.pricing_type,
-    name: row.name,
-    marginPct: row.margin_pct,
-    exclusivity: row.exclusivity,
-    currentPrice: row.current_price_practiced != null ? String(row.current_price_practiced) : "",
-    costLines: row.cost_lines || [],
-    deliverables: row.deliverables || [],
-    ...(row.inputs || {}),
-  };
-}
-
 function useProducts(session, enabled) {
   return useQuery({
     queryKey: ["pricing_calculations", session?.agency_id, session?.id],
@@ -2280,10 +2268,8 @@ const NAV_PARENT = {
 };
 // Separadores de "Clientes novos" e de "Definições e faturação" (cada um é uma secção antiga).
 const SECTION_TABS = {
-  "clientes-novos": [
-    { key: "reunioes", label: "Reuniões" }, { key: "propostas", label: "Propostas" },
-    { key: "contratos", label: "Contratos" }, { key: "precificacao", label: "Serviços e preços" },
-  ],
+  // Reuniões, Propostas e Contratos (listas de sempre) abrem pelos links no fim de Clientes novos.
+  "clientes-novos": [{ key: "clientes-novos", label: "Clientes novos" }, { key: "precificacao", label: "Serviços e preços" }],
   definicoes: [{ key: "definicoes", label: "Definições" }, { key: "agencia-billing", label: "Faturação da agência" }],
 };
 
@@ -8300,40 +8286,6 @@ function LinkNaBioEditor({ initialPage, onBack }) {
 /* ---------------------------------------------------------
    CALCULADORA DE PRECIFICAÇÃO — custos livres, sem categorias fixas
 --------------------------------------------------------- */
-function calcTotals(product) {
-  const lineTotal = product.costLines.reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
-  const margin = (parseFloat(product.marginPct) || 0) / 100;
-  const exclusivity = parseFloat(product.exclusivity) || 1;
-  let baseCost = lineTotal;
-  let unitLabel = "por unidade";
-
-  if (product.type === "servico_hora") {
-    const hours = parseFloat(product.hoursPerSession) || 0;
-    const rate = parseFloat(product.hourlyRate) || 0;
-    baseCost = lineTotal + hours * rate;
-    unitLabel = "por sessão";
-  } else if (product.type === "produto_fisico") {
-    const qty = parseFloat(product.quantity) || 1;
-    baseCost = lineTotal / qty;
-    unitLabel = "por unidade";
-  } else if (product.type === "pacote_projeto") {
-    const rate = parseFloat(product.hourlyRate) || 0;
-    const deliverablesCost = (product.deliverables || []).reduce((sum, d) => sum + (parseFloat(d.hours) || 0) * rate, 0);
-    baseCost = lineTotal + deliverablesCost;
-    unitLabel = "por projeto";
-  } else if (product.type === "recorrente") {
-    const setup = parseFloat(product.setupCost) || 0;
-    const months = parseFloat(product.amortizeMonths) || 1;
-    baseCost = lineTotal + setup / months;
-    unitLabel = "por mês";
-  }
-
-  const suggested = baseCost * (1 + margin) * exclusivity;
-  const currentPrice = parseFloat(product.currentPrice) || null;
-  const realMarginPct = currentPrice ? ((currentPrice - baseCost) / currentPrice) * 100 : null;
-  return { costPerUnit: baseCost, suggested, currentPrice, realMarginPct, unitLabel };
-}
-
 function TypeSpecificFields({ product, onChange }) {
   if (product.type === "servico_hora") {
     return (
@@ -8613,9 +8565,8 @@ function CalculadoraModule({ session }) {
 
   return (
     <div className="bb-page" style={{ padding: "8px 40px 60px", maxWidth: 1040 }}>
-      <Eyebrow>Calculadora de Precificação</Eyebrow>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24, flexWrap: "wrap", gap: 10 }}>
-        <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: 0 }}>Produtos e serviços</h1>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
+        <h1 style={{ ...display, fontSize: 30,  color: c.ink, margin: 0 }}>Os teus serviços</h1>
         <button
           onClick={() => setPickingType(true)}
           style={{
@@ -8627,7 +8578,7 @@ function CalculadoraModule({ session }) {
         </button>
       </div>
       <div style={{ ...sans, fontSize: 14, color: c.mist, marginBottom: 20, maxWidth: 600, lineHeight: 1.6 }}>
-        Cada tipo tem a sua própria lógica de custo — uma consulta não se calcula como um produto físico, nem como um projeto fechado. Escolhe o tipo certo para cada coisa que vendas.
+        Cada serviço com o custo, a margem e o preço. As propostas dos Clientes novos escolhem daqui (usam o preço praticado, ou o sugerido quando não há). Cada tipo tem a sua lógica de custo: escolhe o certo para cada coisa que vendes.
       </div>
       {productsQuery.isLoading && <div style={{ ...sans, fontSize: 14.5, color: c.mist, marginBottom: 20 }}>A carregar…</div>}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -9475,19 +9426,22 @@ function PublicStateMessage({ text }) {
 export function PublicProposalPage() {
   const { slug } = useParams();
   const [state, setState] = useState({ loading: true, error: null, proposal: null });
+  const [name, setName] = useState("");
+  const [accepting, setAccepting] = useState(false);
+  const [acceptError, setAcceptError] = useState("");
 
   useEffect(() => {
     let active = true;
-    supabase
-      .from("proposals")
-      .select("client_name, branding_color, phases, status")
-      .eq("slug", slug)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error || !data) setState({ loading: false, error: "Proposta não encontrada.", proposal: null });
-        else setState({ loading: false, error: null, proposal: data });
-      });
+    // proposal_public (migração 125) lê só esta proposta e conta a vista.
+    supabase.rpc("proposal_public", { p_slug: slug }).then(async ({ data, error }) => {
+      if (!active) return;
+      if (!error && data) { setState({ loading: false, error: null, proposal: data }); return; }
+      // Antes da migração 125: leitura direta, como sempre foi.
+      const res = await supabase.from("proposals").select("client_name, branding_color, phases, status").eq("slug", slug).maybeSingle();
+      if (!active) return;
+      if (res.error || !res.data) setState({ loading: false, error: "Proposta não encontrada.", proposal: null });
+      else setState({ loading: false, error: null, proposal: res.data });
+    });
     return () => { active = false; };
   }, [slug]);
 
@@ -9495,29 +9449,34 @@ export function PublicProposalPage() {
   if (state.error) return <PublicStateMessage text={state.error} />;
 
   const p = state.proposal;
+  const accent = p.branding_color || c.boss;
+  const services = Array.isArray(p.services) ? p.services : [];
+  const euro = (cents) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);
+  const periodLabel = { mes: "por mês", ano: "por ano", unico: "pagamento único" }[p.period] || "";
+  const accepted = p.status === "accepted";
+
+  const accept = async () => {
+    setAcceptError("");
+    if (name.trim().length < 2) { setAcceptError("Escreva o seu nome para aceitar."); return; }
+    setAccepting(true);
+    const { data, error } = await supabase.rpc("proposal_accept", { p_slug: slug, p_name: name.trim() });
+    setAccepting(false);
+    if (error) { setAcceptError(error.message || "Não foi possível aceitar."); return; }
+    setState((st) => ({ ...st, proposal: { ...st.proposal, status: "accepted", accepted_at: data?.accepted_at } }));
+  };
+
   return (
     <PublicPageShell>
       <div style={{ maxWidth: 640, margin: "0 auto", padding: "60px 24px" }}>
-        <div
-          style={{
-            background: `linear-gradient(135deg, ${p.branding_color}18, #FFFFFF 65%)`,
-            border: `1px solid ${c.line}`, borderRadius: 3, padding: "26px 30px", marginBottom: 28,
-            position: "relative", overflow: "hidden",
-          }}
-        >
-          <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: 3, background: p.branding_color }} />
-          <Eyebrow>Proposta comercial</Eyebrow>
+        <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "26px 30px", marginBottom: 28, position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: 3, background: accent }} />
+          <div style={{ ...sans, fontSize: 13.5, color: c.mist, marginBottom: 4 }}>Proposta{p.agency_name ? ` de ${p.agency_name}` : ""}</div>
           <div style={{ ...display, fontSize: 26, color: c.ink }}>Para {p.client_name}</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {p.phases.map((ph, i) => (
+          {(p.phases || []).map((ph, i) => (
             <div key={i} style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "18px 22px", display: "flex", gap: 16 }}>
-              <div
-                style={{
-                  width: 30, height: 30, borderRadius: 999, background: `${p.branding_color}1A`, color: p.branding_color,
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, ...sans, fontSize: 14, fontWeight: 700,
-                }}
-              >
+              <div style={{ width: 30, height: 30, borderRadius: 999, background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, ...sans, fontSize: 14, fontWeight: 700 }}>
                 {i + 1}
               </div>
               <div>
@@ -9527,6 +9486,43 @@ export function PublicProposalPage() {
             </div>
           ))}
         </div>
+
+        {services.length > 0 && (
+          <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "20px 22px", marginTop: 20 }}>
+            <div style={{ ...serif, fontSize: 18, color: c.ink, marginBottom: 10 }}>Investimento</div>
+            {services.map((sv, i) => (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: `1px solid ${c.line}` }}>
+                <div>
+                  <div style={{ ...sans, fontSize: 15, fontWeight: 600, color: c.ink }}>{sv.name}</div>
+                  {sv.detail && <div style={{ ...sans, fontSize: 13.5, color: c.mist }}>{sv.detail}</div>}
+                </div>
+                {sv.price_cents != null && <div style={{ ...sans, fontSize: 15, color: c.ink, whiteSpace: "nowrap" }}>{euro(sv.price_cents)}</div>}
+              </div>
+            ))}
+            {p.total_cents != null && (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, paddingTop: 12 }}>
+                <div style={{ ...sans, fontSize: 15, fontWeight: 700, color: c.ink }}>Total</div>
+                <div style={{ ...display, fontSize: 22, color: c.ink }}>{euro(p.total_cents)} <span style={{ ...sans, fontSize: 14, color: c.mist }}>{periodLabel}</span></div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {"accepted_at" in p && (
+          <div style={{ background: c.folha, border: `1px solid ${c.line}`, borderRadius: 3, padding: "20px 22px", marginTop: 20 }}>
+            {accepted ? (
+              <div style={{ ...sans, fontSize: 15, color: c.sage, fontWeight: 600 }}>Proposta aceite. Obrigada! Vamos enviar-lhe o contrato.</div>
+            ) : (
+              <>
+                <div style={{ ...serif, fontSize: 17, color: c.ink, marginBottom: 8 }}>Aceitar a proposta</div>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="O seu nome" style={{ ...inputStyle, marginBottom: 10 }} />
+                {acceptError && <div role="alert" style={{ ...sans, fontSize: 14, color: c.rose, marginBottom: 8 }}>{acceptError}</div>}
+                <button type="button" onClick={accept} disabled={accepting} style={btnPrimary}>{accepting ? "A aceitar…" : "Aceito a proposta"}</button>
+                <div style={{ ...sans, fontSize: 13, color: c.mist, marginTop: 8 }}>A seguir recebe o contrato para assinar.</div>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </PublicPageShell>
   );
@@ -9843,7 +9839,7 @@ function BigBossPrototypeInner() {
   // O separador dentro do módulo (aba/vista) recomeça sempre que se muda de sítio.
   const navigate = (next, { push = true } = {}) => {
     setPlace(next);
-    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null, conteudo: null, mes: null }, { push });
+    setParams({ v: next.nav === "painel" ? null : next.nav, marca: next.brandId, m: next.sub, aba: null, vista: null, filtro: null, passo: null, parte: null, marcacao: null, conteudo: null, mes: null, contrato: null, cliente: null }, { push });
   };
   const setNav = (key) => navigate({ nav: key, brandId: null, sub: null });
   const setBrandId = (id) => navigate({ nav: "marcas", brandId: id, sub: null });
@@ -9962,7 +9958,6 @@ function BigBossPrototypeInner() {
   // As secções que passaram para dentro de outra entrada (NAV_PARENT) continuam a abrir.
   if (!NAV.some((n) => n.key === nav) && !NAV_PARENT[nav]) nav = "painel";
   if (nav === "centro") nav = "painel";
-  if (nav === "clientes-novos") nav = "reunioes";
   const isClientRole = CLIENT_ROLES.includes(session.role);
   const navAllows = (key) => !navAllowed || navAllowed === "all" || navAllowed.includes(key);
   // Cliente com uma só marca entra direto nela.
@@ -10031,6 +10026,11 @@ function BigBossPrototypeInner() {
       <div className="bb-page" style={{ padding: "8px 40px 60px", color: c.mist, ...sans, fontSize: 14.5 }}>
         A carregar marca…
       </div>
+    );
+  } else if (nav === "clientes-novos") {
+    content = (
+      <NewClientsModule session={session} onGoTo={setNav} onOpenBrand={setBrandId}
+        onOpenContract={(id) => { navigate({ nav: "contratos", brandId: null, sub: null }); setParams({ contrato: id }); }} />
     );
   } else if (nav === "reunioes") {
     content = <ReunioesModule session={session} />;

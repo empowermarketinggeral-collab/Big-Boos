@@ -89,9 +89,11 @@ as $fn$
       ((date_trunc('month', p_month) - interval '1 month')::date)::timestamp at time zone 'Europe/Lisbon' as prev_from
   ),
   appts as (
-    select a.starts_at, a.status, coalesce(a.total_price, 0) as price,
+    select a.starts_at, a.status, coalesce(a.total_price, sv.price, 0) as price,
            coalesce(a.visit_lead, true) as lead
-    from booking_appointments a, bounds b
+    from booking_appointments a
+    cross join bounds b
+    left join booking_services sv on sv.id = a.service_id
     where a.brand_id = p_brand and a.starts_at >= b.prev_from and a.starts_at < b.cur_to
   ),
   per as (
